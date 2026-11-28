@@ -15,7 +15,7 @@ export function createWhatsAppRuntime({makeSocket,loadAuth,fetchVersion,clearAut
     key=keyOf(key);
     if(!sessions.has(key)) sessions.set(key,{key,sessionPath:key==='default' ? env.WA_SESSION_PATH || './sessions' : path.join(env.WA_MULTI_SESSION_ROOT || env.WA_SESSION_ROOT || './sessions',key),
       sock:null,status:'disconnected',qr:null,epoch:0,generation:0,operation:Promise.resolve(),credentialWrite:Promise.resolve(),incoming:Promise.resolve(),timer:null,
-      attempts:[],decryptionFailures:[],cooldownUntil:0,nextReconnectAt:null,blocked:false,requiresRelink:false,manualQr:false,clients:new Set(),lastDisconnect:null,lastConnectedAt:null,lastQrAt:null,lastMessageAt:null,lastOutgoingAt:null});
+      attempts:[],cooldownUntil:0,nextReconnectAt:null,blocked:false,requiresRelink:false,manualQr:false,clients:new Set(),lastDisconnect:null,lastConnectedAt:null,lastQrAt:null,lastMessageAt:null,lastOutgoingAt:null});
     return sessions.get(key);
   }
   const ready=key=>{const s=stateOf(key);return s.status==='connected' && Boolean(s.sock?.user);};
@@ -103,19 +103,6 @@ export function createWhatsAppRuntime({makeSocket,loadAuth,fetchVersion,clearAut
         const resolved=await resolveVersion();if(epoch!==s.epoch)return;
         const generation=++s.generation;
         const sock=makeSocket({auth:state,version:resolved,printQRInTerminal:false,syncFullHistory:false,
-          onDecryptionFailure:()=>{
-            void serial(s,async()=>{
-              if(!current(s,sock,generation,epoch))return;
-              const time=now();s.decryptionFailures=s.decryptionFailures.filter(t=>time-t<30000);s.decryptionFailures.push(time);
-              if(s.decryptionFailures.length<5)return;
-              s.decryptionFailures=[];stopTimer(s);
-              s.cooldownUntil=time+120000;s.status='reconnect_cooldown';s.sock=null;s.qr=null;
-              s.lastDisconnect={status_code:null,reason:'decrypt_cpu_protection',message:'Pausa de 2 minutos por fallos repetidos de descifrado. La sesión se conserva.',at:new Date(time).toISOString()};
-              endSocket(sock);
-              logger.warn?.('Cuenta pausada para proteger CPU ante fallos de descifrado',{account_key:s.key,cooldownMs:120000});
-              retry(s,'decrypt_cpu_protection');
-            }).catch(error=>logger.error?.('Fallo aplicando protección de descifrado',{account_key:s.key,error:error.message}));
-          },
           browser:['Windows','Google Chrome','145.0.0'],markOnlineOnConnect:false,fireInitQueries:false,
           shouldSyncHistoryMessage:()=>false,shouldIgnoreJid:jid=>jid==='status@broadcast'});
         s.sock=sock;
@@ -131,7 +118,7 @@ export function createWhatsAppRuntime({makeSocket,loadAuth,fetchVersion,clearAut
           const {connection,qr,lastDisconnect}=update;
           if(qr){s.qr=qr;s.lastQrAt=new Date(now()).toISOString();s.status='qr';await status(s,'pendiente_qr',{touchQr:true});broadcast(s,{status:'qr',qr});}
           if(connection==='open'){
-            s.status='connected';s.decryptionFailures=[];s.qr=null;s.lastDisconnect=null;s.requiresRelink=false;s.cooldownUntil=0;stopTimer(s);s.lastConnectedAt=new Date(now()).toISOString();
+            s.status='connected';s.qr=null;s.lastDisconnect=null;s.requiresRelink=false;s.cooldownUntil=0;stopTimer(s);s.lastConnectedAt=new Date(now()).toISOString();
             await status(s,'conectada',{numero:String(sock.user?.id || '').split('@')[0].split(':')[0],touchConnected:true});broadcast(s,{status:'connected'});
           }
           if(connection!=='close')return;
