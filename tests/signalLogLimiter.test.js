@@ -42,3 +42,12 @@ test('agrupa las variantes reales y antiguas sin formatear ni imprimir las traza
  assert.equal(output.length,1);limiter.flush();assert.equal(output.length,2);assert.match(output[1],/100000 intentos/);
  assert.ok(output.every(line=>!line.includes('verifyMAC')&&!line.includes('/home/container')));
 });
+
+test('agrupa contadores adelantados de libsignal y los cuenta separados de Bad MAC',()=>{
+ const output=[];const limiter=createSignalLogLimiter(line=>output.push(line));
+ const stack='SessionError: Over 2000 messages into the future!\n at SessionCipher.fillMessageKeys (/home/container/node_modules/libsignal/src/session_cipher.js:261:19)';
+ for(let n=0;n<10000;n++)assert.equal(limiter.handle(['Session error:SessionError: Over 2000 messages into the future!',stack]),true);
+ assert.equal(output.length,1);limiter.flush();assert.match(output[1],/0 intentos con Bad MAC; 10000 intentos con contador adelantado/);
+ assert.equal(limiter.handle(['Session error:SessionError: Over 2000 messages into the future!','application stack']),false);
+ limiter.flush();assert.equal(output.length,2);
+});
