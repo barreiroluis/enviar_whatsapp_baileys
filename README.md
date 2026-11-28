@@ -1,6 +1,7 @@
 # whatsapp-baileys
 
-Servicio de WhatsApp con Baileys + API HTTP para envio de mensajes y recordatorios por cron.
+Servicio de transporte WhatsApp con Baileys + API HTTP y consumidor de la cola de CuotaFácil.
+CuotaFácil decide destinatarios, importes, textos y horarios. Node no consulta datos financieros.
 
 ## Requisitos
 
@@ -17,8 +18,8 @@ cp .env.example .env
 
 Configura tus variables en `.env`.
 
-Define `TIME=America/Argentina/Buenos_Aires` en `.env` para que el cron y los
-timestamps internos usen la hora correcta.
+Define `TIME=America/Argentina/Buenos_Aires` para los timestamps de transporte.
+Los horarios y vencimientos de recordatorios los controla CuotaFácil por empresa.
 
 ## Ejecutar
 
@@ -60,7 +61,7 @@ Los historiales vencidos se eliminan tambien en ese primer inicio.
 - `DELETE /accounts/:account_key`: da de baja la cuenta y elimina su sesion local
 - `GET /qr`: stream SSE con el QR de vinculacion
 - `POST /send`: envio de mensaje
-- `POST /run-cron-now`: ejecucion manual del cron
+- `POST /run-cron-now`: procesa la cola preparada por CuotaFácil (compatibilidad del botón existente)
 
 Compatibilidad:
 
@@ -69,12 +70,43 @@ Compatibilidad:
 - La cuenta `default` mantiene `WA_SESSION_PATH`, por lo que las sesiones actuales no se mueven.
 - Las cuentas adicionales usan subcarpetas por `account_key`.
 
-Recordatorios:
+## Cola centralizada de CuotaFácil
 
-- El cron resuelve cuenta por `id_sucursal` cuando existe una cuenta activa asociada.
-- Si la cuenta de la sucursal no esta conectada, intenta enviar por `default`.
-- La auditoria guarda `account_key`, `id_sucursal` y `numero_emisor` cuando aplica.
-- Si falla un envio, se libera `recordatorio_lock` para no dejar el credito trabado.
+Configurar en cada instancia:
+
+```dotenv
+ID_EMPRESA=123
+CF_QUEUE_URL=https://cuotafacil.com/include/notificaciones_cola_api.php
+CF_QUEUE_TOKEN=<token derivado para esa empresa>
+CF_QUEUE_ACK_DIR=./queue-acks
+```
+
+CuotaFácil emite el token con `php scripts/notificaciones_cola.php token 123`.
+El secreto maestro `WHATSAPP_QUEUE_SECRET` queda exclusivamente en PHP.
+La URL debe ser HTTPS; HTTP se permite sólo en localhost para pruebas.
+El proxy debe reenviar Authorization y la URL no puede redirigir.
+
+Cada diez segundos el consumidor retira trabajos de uno en uno. PHP verifica
+criterios y recalcula el mensaje al reservarlo. Node sólo recibe `to`, `message`,
+`account_key` y una reserva; envía y confirma el ID de WhatsApp. Si la cuenta
+indicada no está conectada, puede usar la cuenta default autorizada en el trabajo.
+El límite por empresa y el horario se aplican en PHP aunque haya varias instancias.
+
+Conservar `queue-acks` en almacenamiento persistente. Guarda confirmaciones pendientes,
+no mensajes para reenviar. Al reiniciar se confirman primero esos resultados.
+Una desconexión comprobada antes del despacho permite reintento; un resultado
+incierto no se reenvía automáticamente. La reserva vencida se revisa en CuotaFácil.
+La cola financiera y el reporte diario ya no se generan dentro de Node.
+
+`/health` informa `notification_mode: "cuotafacil-queue"` y `queue_configured`.
+Sin URL/token el proceso mantiene la API de envíos puntuales y no consume cola.
+`WA_INTERNAL_CRON_ENABLED` es obsoleta y nunca activa el cron financiero viejo.
+La API `/send` conserva compatibilidad para recibos y otros avisos decididos en PHP.
+
+Para migrar: preparar esquema y cron PHP, detener el Node anterior, configurar y
+reiniciar este consumidor, y finalmente activar la empresa en CuotaFácil. No ejecutar
+el cron viejo junto a la cola nueva. El procedimiento completo está en
+`cuotafacil.com/docs/notificaciones-centralizadas.md`.
 
 ## Manejo de sesiones perdidas
 
@@ -124,19 +156,3 @@ Si WhatsApp devuelve un ID de mensaje y luego falla el guardado del chat en
 MySQL, la API conserva la respuesta exitosa y registra el fallo con ese ID.
 El registro fallido no se reintenta automaticamente. Esta respuesta indica
 aceptacion del envio, no confirmacion de entrega al destinatario.
-
-`WA_INTERNAL_CRON_ENABLED=false` desactiva los dos cron internos (recordatorios
-y reporte diario). El valor predeterminado es `true` para conservar el comportamiento
-actual. La ejecucion manual por `/run-cron-now` sigue disponible. Desactivar los
-cron internos cuando CuotaFacil sea quien programe todos esos avisos.
-
-## Trazas repetidas de libsignal
-
-Los mensajes `Failed to decrypt message with any known session...` y las
-trazas `Session error:Error: Bad MAC Error: Bad MAC` emitidas por libsignal
-se agrupan antes de formatear o escribir cada traza. Se emite un aviso inicial
-y un resumen cada 60 segundos con actividad, tanto en consola como en los logs.
-Los contadores corresponden a registros e intentos, no a mensajes unicos.
-Los demas errores siguen visibles. No se modifican las claves, las sesiones,
-los reintentos ni la verificacion criptografica. Esta medida limita el spam y
-las escrituras de logs; no resuelve el fallo de descifrado subyacente.

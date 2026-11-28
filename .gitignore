@@ -33,3 +33,6 @@ coverage/
 
 # Local dependency backup before rc14 upgrade
 node_modules.pre-rc14/
+
+# Confirmaciones de cola pendientes (no contienen sesiones)
+queue-acks/

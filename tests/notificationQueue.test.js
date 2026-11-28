@@ -1,0 +1,116 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import os from 'node:os';
+import path from 'node:path';
+import { promises as fs } from 'node:fs';
+import { createAckJournal, createNotificationWorker, createQueueClient } from '../services/notification_queue.js';
+
+const job = { id:1, lease_token:'a'.repeat(64), to:'5493804000000', message:'Saldo calculado por CuotaFácil: $12,34', account_key:'sucursal_1', fallback_account_key:'default' };
+async function setup(t, options = {}) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(),'cf-queue-'));
+  t.after(() => fs.rm(dir,{ recursive:true, force:true }));
+  const journal = createAckJournal(dir);
+  const acks = []; const sends = []; let remaining = [{ ...job }];
+  const request = async (action,data) => {
+    if (action === 'claim') return { job:remaining.shift() || null };
+    acks.push(data); return { ok:true };
+  };
+  const worker = createNotificationWorker({ request, journal, ready:async () => true, send:async payload => { sends.push(payload); return { id_msg:'wa-1',account_key:payload.account_key }; }, pause:async()=>{}, ...options });
+  return { worker,journal,acks,sends,request,dir };
+}
+
+test('envía exactamente el texto y destinatario de CuotaFácil y confirma el ID', async t => {
+  const ctx=await setup(t);
+  assert.equal((await ctx.worker.run()).sent,1);
+  assert.equal(ctx.sends[0].message,job.message);
+  assert.equal(ctx.sends[0].to,job.to);
+  assert.equal(ctx.acks[0].status,'sent');
+  assert.equal(ctx.acks[0].id_msg,'wa-1');
+  assert.equal((await ctx.journal.entries()).length,0);
+});
+
+test('una desconexión anterior al despacho permite reintento sin llamar a WhatsApp',async t => {
+  const ctx=await setup(t,{ ready:async()=>false });
+  await ctx.worker.run();
+  assert.equal(ctx.sends.length,0);
+  assert.equal(ctx.acks[0].status,'not_connected');
+});
+
+test('puede usar la cuenta default como fallback de transporte',async t => {
+  const ctx=await setup(t,{ ready:async account=>account==='default' });
+  await ctx.worker.run();
+  assert.equal(ctx.sends[0].account_key,'default');
+  assert.equal(ctx.acks[0].account_key,'default');
+});
+
+test('un error después del despacho es incierto y no invita a reenviar',async t => {
+  const ctx=await setup(t,{ send:async()=>{throw new Error('Conexión cortada durante envío');} });
+  await ctx.worker.run();
+  assert.equal(ctx.acks[0].status,'uncertain');
+});
+
+test('desconexión comprobada por enviar_mensaje sigue siendo un rechazo seguro',async t => {
+  const ctx=await setup(t,{ send:async()=>{throw Object.assign(new Error('Desconectado'),{ code:'WHATSAPP_DISCONNECTED' });} });
+  await ctx.worker.run();
+  assert.equal(ctx.acks[0].status,'not_connected');
+});
+
+test('sin ID de WhatsApp se conserva resultado incierto',async t => {
+  const ctx=await setup(t,{ send:async()=>({}) });
+  await ctx.worker.run();
+  assert.equal(ctx.acks[0].status,'uncertain');
+});
+
+test('un ACK perdido se recupera del disco al reiniciar, sin enviar otra vez',async t => {
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'cf-queue-restart-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  let sends=0; let claims=0; let acks=0;
+  const first=createNotificationWorker({
+    journal:createAckJournal(dir), ready:async()=>true,pause:async()=>{},
+    send:async()=>{sends++; return {id_msg:'accepted'};},
+    request:async action=>{ if(action==='claim'){claims++; return {job};} throw new Error('ACK perdido'); },
+  });
+  await assert.rejects(first.run(),/ACK perdido/);
+  assert.equal((await createAckJournal(dir).entries()).length,1);
+  const second=createNotificationWorker({
+    journal:createAckJournal(dir), ready:async()=>true,pause:async()=>{},
+    send:async()=>assert.fail('No reenviar después de reiniciar'),
+    request:async(action,data)=>{
+      if(action==='ack'){acks++; assert.equal(data.id_msg,'accepted'); return {ok:true};}
+      return {job:null};
+    },
+  });
+  await second.run();
+  assert.equal(sends,1); assert.equal(claims,1); assert.equal(acks,1);
+  assert.equal((await createAckJournal(dir).entries()).length,0);
+});
+
+test('corridas concurrentes del mismo proceso no consumen dos trabajos',async t=>{
+  let unblock; const gate=new Promise(resolve=>{unblock=resolve;});
+  const ctx=await setup(t,{ ready:async()=>{await gate;return true;} });
+  const first=ctx.worker.run();
+  assert.equal((await ctx.worker.run()).busy,true);
+  unblock(); await first;
+  assert.equal(ctx.sends.length,1);
+});
+
+test('rechaza trabajos malformados sin despacharlos',async t=>{
+  const ctx=await setup(t,{ request:async()=>({job:{...job,lease_token:'invalid'}}) });
+  await assert.rejects(ctx.worker.run(),/Trabajo de cola inválido/);
+  assert.equal(ctx.sends.length,0);
+});
+
+test('cliente autentica por empresa, fija action y bloquea HTTP remoto y redirecciones',async()=>{
+  assert.throws(()=>createQueueClient({ url:'http://example.com/api', token:'a'.repeat(64),empresa:1 }),/HTTPS/);
+  let init;
+  const request=createQueueClient({url:'https://example.com/api',token:'b'.repeat(64),empresa:2,fetchImpl:async(url,options)=>{init=options;return {ok:true,json:async()=>({ok:true,job:null})};}});
+  await request('claim',{id_empresa:999,action:'ack'});
+  assert.equal(init.headers.Authorization,`Bearer ${'b'.repeat(64)}`);
+  assert.equal(init.redirect,'error');
+  assert.deepEqual(JSON.parse(init.body),{id_empresa:2,action:'claim'});
+});
+
+test('errores del servidor impiden consumir nuevos trabajos',async()=>{
+  const request=createQueueClient({url:'https://example.com/api',token:'b'.repeat(64),empresa:2,fetchImpl:async()=>({ok:false,status:401,json:async()=>({ok:false,error:'UNAUTHORIZED'})})});
+  await assert.rejects(request('claim'),/401 UNAUTHORIZED/);
+});

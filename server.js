@@ -9,7 +9,7 @@ import {
   listWhatsAppRuntimeAccounts,
 } from "./whatsapp.js";
 import { enviar_mensaje } from "./services/enviar_mensaje.js";
-import { procesarRecordatoriosCron } from "./index.js";
+import { processNotificationQueue, queueConfigured } from "./services/queue_runtime.js";
 import { logError } from "./utils/logger.js";
 import { cleanNumber } from "./utils/cleanNumber.js";
 import { getCurrentDateTime } from "./utils/date.js";
@@ -172,6 +172,8 @@ app.get("/health", async (req, res) => {
     res.json({
       ok: true,
       id_empresa: ID_EMPRESA || null,
+      notification_mode: "cuotafacil-queue",
+      queue_configured: queueConfigured(),
       default_account: getWhatsAppAccountStatus(getDefaultAccountKey()),
       accounts: accounts.map(publicAccountPayload),
       runtime: listWhatsAppRuntimeAccounts(),
@@ -226,6 +228,8 @@ app.get("/accounts", async (req, res) => {
     res.json({
       ok: true,
       id_empresa: ID_EMPRESA || null,
+      notification_mode: "cuotafacil-queue",
+      queue_configured: queueConfigured(),
       accounts: accounts.map(publicAccountPayload),
       runtime: listWhatsAppRuntimeAccounts(),
     });
@@ -439,30 +443,15 @@ const sendWithApi = async (req, res) => {
 /* 📤 Endpoint */
 app.post("/send", sendWithApi);
 
+// Compatibilidad del botón existente: despacha la cola, nunca calcula deuda.
 app.post("/run-cron-now", async (req, res) => {
-  console.log(`[CRON] ejecución manual solicitada — ${getCurrentDateTime()}`);
-  const sock = getSock(getDefaultAccountKey());
-
-  if (!sock?.user) {
-    return res.status(400).json({
-      ok: false,
-      msg: "WhatsApp no conectado",
-    });
-  }
-
+  if (!queueConfigured()) return res.status(503).json({ ok:false, msg:"Cola CuotaFácil sin configurar" });
   try {
-    await procesarRecordatoriosCron();
-
-    res.json({
-      ok: true,
-      msg: "Cron ejecutado manualmente",
-    });
-  } catch (e) {
-    logError("❌ Error en /run-cron-now", e);
-    res.status(500).json({
-      ok: false,
-      msg: e.message,
-    });
+    const result = await processNotificationQueue();
+    res.json({ ok:true, msg:"Cola CuotaFácil procesada", ...result });
+  } catch (error) {
+    logError("Error procesando cola",error);
+    res.status(503).json({ ok:false, msg:"No se pudo procesar la cola" });
   }
 });
 
