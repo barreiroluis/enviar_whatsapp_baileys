@@ -118,6 +118,7 @@ test('consola informa conexión utilizable, reintento y sesión perdida sin dupl
  const sock=f.sockets[0];sock.ev.emit('connection.update',{connection:'open'});await drain();
  sock.ev.emit('connection.update',{connection:'open'});await drain();
  assert.equal(logs.filter(l=>l.message.startsWith('🟢')).length,1);
+ assert.equal(logs.find(l=>l.message.startsWith('🟢')).data.numero,'5493804000001');
  await f.close(408);assert.ok(logs.some(l=>l.message.includes('reconectando automáticamente')));
  await f.advance();await f.close(401);
  assert.ok(logs.some(l=>l.level==='error' && l.message.startsWith('🔴') && l.message.includes('QR')));

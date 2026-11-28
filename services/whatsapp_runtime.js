@@ -47,7 +47,7 @@ export function createWhatsAppRuntime({makeSocket,loadAuth,fetchVersion,clearAut
     if(s.consoleStatus!==estado){
       s.consoleStatus=estado;
       const notice=notices[estado];
-      if(notice)logger[notice[0]]?.(notice[1],{account_key:s.key,...(s.nextReconnectAt ? {reconnect_at:new Date(s.nextReconnectAt).toISOString()} : {})});
+      if(notice)logger[notice[0]]?.(notice[1],{account_key:s.key,...(estado==='conectada' && extra.numero ? {numero:extra.numero} : {}),...(s.nextReconnectAt ? {reconnect_at:new Date(s.nextReconnectAt).toISOString()} : {})});
     }
     lastObserved=Math.max(now(),lastObserved+1);
     try{await event('accounts.status',{account_key:s.key,estado,observado_at:new Date(lastObserved).toISOString(),
