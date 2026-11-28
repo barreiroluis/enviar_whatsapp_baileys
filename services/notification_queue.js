@@ -1,19 +1,24 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
-export function createQueueClient({ url, token, empresa, fetchImpl = fetch }) {
+export function createQueueClient({ url, token, empresa, fetchImpl = fetch, onActivity = () => {} }) {
   const endpoint = new URL(url);
   if (endpoint.protocol !== 'https:' && !(endpoint.protocol === 'http:' && ['localhost','127.0.0.1','[::1]'].includes(endpoint.hostname))) {
     throw new Error('CF_QUEUE_URL requiere HTTPS (HTTP sólo en localhost)');
   }
   if (!/^[a-f0-9]{64}$/.test(token) || !Number.isSafeInteger(empresa) || empresa < 1) throw new Error('Configuración de cola inválida');
   return async function request(action, data = {}) {
+    const started=Date.now();let httpStatus=null;
+    const emit=details=>{try{onActivity({action,id_empresa:empresa,...details});}catch{}};
+    emit({phase:'request'});
+    try {
     const response = await fetchImpl(endpoint, {
       method: 'POST', redirect: 'error',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({ ...data, action, id_empresa: empresa }),
       signal: AbortSignal.timeout(15000),
     });
+    httpStatus=response.status;
     let result;
     try { result = await response.json(); }
     catch {
@@ -22,7 +27,9 @@ export function createQueueClient({ url, token, empresa, fetchImpl = fetch }) {
     }
     if (!result || typeof result!=='object' || Array.isArray(result)) throw new Error(`API de CuotaFácil: HTTP ${response.status}, formato de respuesta inválido`);
     if (!response.ok || result.ok !== true) throw new Error(`Cola CuotaFácil: HTTP ${response.status} ${result.error || ''}`);
+    emit({phase:'response',http_status:httpStatus,duration_ms:Date.now()-started,...(action==='claim' ? {pending_job:Boolean(result.job),...(result.job ? {id_notificacion:result.job.id,account_key:result.job.account_key} : {})} : {}),...(action==='ack' ? {id_notificacion:data.id,result:data.status} : {})});
     return result;
+    } catch(error) {emit({phase:'error',http_status:httpStatus,duration_ms:Date.now()-started});throw error;}
   };
 }
 

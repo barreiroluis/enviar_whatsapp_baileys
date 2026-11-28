@@ -1,3 +1,4 @@
+import { logApiActivity } from './api_activity.js';
 import path from 'node:path';
 import { getApiConfig } from '../config/runtime.js';
 import { apiConfigured } from './cuotafacil_api.js';
@@ -13,7 +14,7 @@ export function queueConfigured(env = process.env) {
 export async function processNotificationQueue() {
   if (!queueConfigured()) return { configured: false, sent: 0 };
   if (!worker) worker = createNotificationWorker({
-    request: createQueueClient(getApiConfig()),
+    request: createQueueClient({...getApiConfig(),onActivity:logApiActivity}),
     journal: createAckJournal(path.resolve(getApiConfig().ackDir)),
     send: enviar_mensaje,
     canClaim: async()=>listWhatsAppRuntimeAccounts().some(account=>account.connected),
