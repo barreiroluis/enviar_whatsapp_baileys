@@ -16,6 +16,7 @@ export async function enviar_mensaje({
   adjunto_nombre = null,
   id_operador = 0, // cron = 0
   source = "system",
+  id_notificacion = null,
   account_key = "default",
 }) {
   const sock = getSock(account_key);
@@ -54,6 +55,7 @@ export async function enviar_mensaje({
 
   // 📎 Media (pendiente)
   let sentMessage;
+  let sentMessageType="text";
   let sentMessageText = message.trim();
 
   // 📎 CON ADJUNTO (URL)
@@ -68,6 +70,7 @@ export async function enviar_mensaje({
       throw new Error("Tipo de adjunto no soportado");
     }
 
+    sentMessageType=mediaType;
     const payload = {
       [mediaType]: { url: adjunto },
       fileName: mediaType === "document" ? fileName : undefined,
@@ -103,7 +106,7 @@ export async function enviar_mensaje({
       if (!id_msg) throw new Error('WhatsApp no devolvió un ID de mensaje');
       return getApiOutbox().publish('messages.save',{
       from:fromCrmContact,to:toCrmContact,message:sentMessageText,adjunto:adjunto || null,
-      id_msg,account_key,fecha_reg:getCurrentDateTimeUtc(),
+      id_msg,account_key,source,tipo:sentMessageType,id_notificacion,fecha_reg:getCurrentDateTimeUtc(),
     });
     },
   });

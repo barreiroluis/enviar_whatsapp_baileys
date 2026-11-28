@@ -246,6 +246,7 @@ const sendWithApi = async (req, res) => {
     adjunto_nombre,
     account_key,
     id_sucursal,
+    source="api-post",
   } = req.body;
   const respondSend = (status, payload) => {
     console.log("📡 Respuesta /send", {
@@ -300,6 +301,7 @@ const sendWithApi = async (req, res) => {
       });
     }
 
+    if(typeof source!=="string" || !source || source.length>80 || /[^a-zA-Z0-9_-]/.test(source))return respondSend(400,{ok:false,msg:"Origen de mensaje inválido"});
     const result = await enviar_mensaje({
       to: toJid,
       message: cleanMessage,
@@ -308,7 +310,7 @@ const sendWithApi = async (req, res) => {
       adjunto_mimetype,
       adjunto_nombre,
       id_operador: 0, // cron / sistema
-      source: "api-post",
+      source,
       account_key: accountKey,
     });
 

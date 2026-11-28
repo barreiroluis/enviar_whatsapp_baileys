@@ -86,7 +86,7 @@ export function createNotificationWorker({ request, journal, send, ready, canCla
             if (!result.status) {
               dispatched = true;
               const accepted = await Promise.race([
-                send({ to: job.to, message: job.message, account_key: account, source: job.source || 'cuotafacil-cola' }),
+                send({ to: job.to, message: job.message, account_key: account, id_notificacion:job.id, source: job.source || 'cuotafacil-cola' }),
                 new Promise((_,reject) => { timer=setTimeout(() => reject(new Error('Tiempo de envío agotado')),45000); }),
               ]);
               if (!accepted?.id_msg) throw new Error('WhatsApp no devolvió un ID de mensaje');

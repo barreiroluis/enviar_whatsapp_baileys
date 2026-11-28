@@ -245,3 +245,13 @@ las cuentas adicionales dadas de baja no se reactivan automáticamente.
 Sin cuentas conectadas, el consumidor sólo sincroniza ACKs guardados y espera;
 no reserva trabajos ni gasta sus intentos mientras falta escanear el QR o dura
 una pausa de reconexión. El productor financiero y los criterios siguen en PHP.
+
+### Historial completo de salidas
+
+`messages.save` incluye origen, tipo de contenido e ID de notificación cuando el
+envío pertenece a la cola. `/send` respeta `source` de la aplicación (recibos,
+pruebas, créditos u otros avisos). CuotaFácil muestra estos registros junto a la
+cola en Todos los envíos, sin duplicarlos ni volver a despacharlos. El historial
+puede demorarse mientras `api-outbox` esté pendiente. La aceptación del proveedor
+se distingue de la entrega/lectura; solicitudes rechazadas antes de obtener ID
+no se registran como mensajes aceptados.
