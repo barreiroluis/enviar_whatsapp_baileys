@@ -1,3 +1,4 @@
+import { createSignalLogLimiter } from "./signalLogLimiter.js";
 import "dotenv/config";
 import fs from "fs";
 import path from "path";
@@ -64,6 +65,7 @@ const NOISY_PATTERNS = [
 ];
 
 let consolePatched = false;
+let signalLogLimiter;
 let lastCleanupDay = "";
 
 function formatDateTime(date = new Date()) {
@@ -143,6 +145,7 @@ function shouldIgnoreConsoleMessage(message) {
 
 function patchConsoleMethod(methodName, originalMethod) {
   console[methodName] = (...args) => {
+    if (methodName === "error" && signalLogLimiter?.handle(args)) return;
     const formatted = util.format(...args);
 
     if (shouldIgnoreConsoleMessage(formatted)) {
@@ -161,6 +164,14 @@ export function setupConsoleLogging() {
   fs.writeFileSync(LATEST_LOG_PATH, "", "utf8");
   fs.writeFileSync(LASTED_LOG_PATH, "", "utf8");
   cleanupOldHistoryLogs();
+
+  const originalWarn = console.warn.bind(console);
+  signalLogLimiter = createSignalLogLimiter((message) => {
+    originalWarn(message);
+    writeAppLog("warn", message);
+  });
+  const signalSummaryTimer = setInterval(() => signalLogLimiter.flush(), 60000);
+  signalSummaryTimer.unref();
 
   patchConsoleMethod("log", console.log);
   patchConsoleMethod("info", console.info);

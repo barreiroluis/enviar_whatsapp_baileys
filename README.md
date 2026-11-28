@@ -129,3 +129,14 @@ aceptacion del envio, no confirmacion de entrega al destinatario.
 y reporte diario). El valor predeterminado es `true` para conservar el comportamiento
 actual. La ejecucion manual por `/run-cron-now` sigue disponible. Desactivar los
 cron internos cuando CuotaFacil sea quien programe todos esos avisos.
+
+## Trazas repetidas de libsignal
+
+Los mensajes `Failed to decrypt message with any known session...` y las
+trazas `Session error:Error: Bad MAC Error: Bad MAC` emitidas por libsignal
+se agrupan antes de formatear o escribir cada traza. Se emite un aviso inicial
+y un resumen cada 60 segundos con actividad, tanto en consola como en los logs.
+Los contadores corresponden a registros e intentos, no a mensajes unicos.
+Los demas errores siguen visibles. No se modifican las claves, las sesiones,
+los reintentos ni la verificacion criptografica. Esta medida limita el spam y
+las escrituras de logs; no resuelve el fallo de descifrado subyacente.
