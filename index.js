@@ -56,8 +56,11 @@ process.on("uncaughtException", (err) => {
 });
 
 let cronRunning = false;
+const internalCronEnabled = !["0", "false", "no", "off"].includes(
+  String(process.env.WA_INTERNAL_CRON_ENABLED ?? "true").trim().toLowerCase(),
+);
 
-cron.schedule(
+if (internalCronEnabled) cron.schedule(
   "*/30 * * * *",
   async () => {
     if (cronRunning) return;
@@ -72,7 +75,7 @@ cron.schedule(
   { timezone: APP_TIME_ZONE },
 );
 
-cron.schedule(
+if (internalCronEnabled) cron.schedule(
   "5,35 20-23 * * *",
   async () => {
     try {

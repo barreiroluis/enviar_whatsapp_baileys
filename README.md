@@ -4,7 +4,7 @@ Servicio de WhatsApp con Baileys + API HTTP para envio de mensajes y recordatori
 
 ## Requisitos
 
-- Node.js 20+
+- Node.js 20.9+
 - NPM
 - (Opcional) MySQL si `DATABASE=mysql`
 
@@ -81,7 +81,7 @@ Recordatorios:
 Cuando WhatsApp devuelve `loggedOut` (por ejemplo `401`), el servicio ahora:
 
 - marca estado `session_lost`
-- limpia `./sessions` automaticamente
+- elimina solo los archivos JSON de autenticacion de esa cuenta; conserva subcarpetas de otras cuentas
 - reintenta iniciar para generar un nuevo QR
 - conserva las sesiones que WhatsApp acepta como validas
 
@@ -109,3 +109,23 @@ Este proyecto ignora por defecto:
 - `*.log`
 
 No publiques credenciales reales ni sesiones activas de WhatsApp.
+
+## Fiabilidad y despliegue
+
+Baileys se fija en `7.0.0-rc14`. En despliegues nuevos usar `npm ci` y Node.js 20.9+.
+Ejecutar `npm test` antes de desplegar. Verificar QR, reconexion, texto y adjuntos
+con una cuenta de prueba antes de actualizar el servicio productivo.
+
+La limpieza de autenticacion conserva las rutas existentes y elimina unicamente
+los archivos JSON del directorio de la cuenta. Nunca elimina subdirectorios,
+porque la sesion default puede contener las sesiones de otras cuentas.
+
+Si WhatsApp devuelve un ID de mensaje y luego falla el guardado del chat en
+MySQL, la API conserva la respuesta exitosa y registra el fallo con ese ID.
+El registro fallido no se reintenta automaticamente. Esta respuesta indica
+aceptacion del envio, no confirmacion de entrega al destinatario.
+
+`WA_INTERNAL_CRON_ENABLED=false` desactiva los dos cron internos (recordatorios
+y reporte diario). El valor predeterminado es `true` para conservar el comportamiento
+actual. La ejecucion manual por `/run-cron-now` sigue disponible. Desactivar los
+cron internos cuando CuotaFacil sea quien programe todos esos avisos.

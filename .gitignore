@@ -30,3 +30,6 @@ build/
 .cache/
 coverage/
 
+
+# Local dependency backup before rc14 upgrade
+node_modules.pre-rc14/

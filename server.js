@@ -366,7 +366,7 @@ const sendWithApi = async (req, res) => {
   };
 
   try {
-    if (!to || !message) {
+    if (typeof to !== "string" || typeof message !== "string" || !to || !message) {
       return respondSend(400, {
         ok: false,
         msg: "Faltan parámetros",

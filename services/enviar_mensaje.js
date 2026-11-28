@@ -1,3 +1,4 @@
+import { persistAcceptedMessage } from "../utils/persistAcceptedMessage.js";
 import { getSock } from "../whatsapp.js";
 import { saveMessageMysql } from "../adapter/mysql.js";
 import { cleanNumber, jidToPhone, toCrmJid } from "../utils/cleanNumber.js";
@@ -97,8 +98,9 @@ export async function enviar_mensaje({
 
   // 💾 Guardar SOLO lo que manda el sistema
   if (process.env.DATABASE === "mysql") {
-    try {
-      await saveMessageMysql(
+    await persistAcceptedMessage({
+      id_msg, account_key, source, logError,
+      persist: () => saveMessageMysql(
         fromCrmContact,
         toCrmContact,
         sentMessageText,
@@ -112,14 +114,8 @@ export async function enviar_mensaje({
           numero_emisor_context: fromCrmContact,
           account_key_context: account_key,
         },
-      );
-    } catch (error) {
-      if (source !== "cron" || !id_msg) throw error;
-      logError("WhatsApp aceptó el recordatorio, pero falló el registro del chat", error, {
-        account_key,
-        id_msg,
-      });
-    }
+      ),
+    });
   }
 
   return {

@@ -4,7 +4,7 @@ import makeWASocket, {
   fetchLatestWaWebVersion,
   proto,
 } from "@whiskeysockets/baileys";
-import { rm } from "node:fs/promises";
+import { clearAuthFiles } from "./utils/sessionFiles.js";
 import path from "node:path";
 import Pino from "pino";
 import { isMySQL, runQuery } from "./database.js";
@@ -683,7 +683,7 @@ export async function clearSessionFiles(stateRefOrAccountKey = DEFAULT_ACCOUNT_K
       ? getSessionState(stateRefOrAccountKey)
       : stateRefOrAccountKey;
   try {
-    await rm(stateRef.sessionPath, { recursive: true, force: true });
+    await clearAuthFiles(stateRef.sessionPath);
     console.warn(
       `🧹 Sesión de WhatsApp eliminada manualmente (${stateRef.accountKey}). Se pedirá nuevo QR.`,
     );
