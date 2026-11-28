@@ -8,7 +8,7 @@ export function createSignalLogLimiter(emit) {
   function handle(args) {
     const first = args[0];
     const failed = first === "Failed to decrypt message with any known session...";
-    const badMac = first === "Session error:Error: Bad MAC Error: Bad MAC" &&
+    const badMac = typeof first === "string" && /^Session error:\s*(?:Error:\s*)?Bad MAC(?: Error: Bad MAC)?$/.test(first) &&
       typeof args[1] === "string" && /[\\/]libsignal[\\/]src[\\/]session_cipher\.js/.test(args[1]);
     if (!failed && !badMac) return false;
     if (failed) failures += 1;
