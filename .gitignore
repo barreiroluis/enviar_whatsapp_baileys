@@ -7,6 +7,7 @@ node_modules/
 .env.*.local
 
 # Runtime/session data
+# Incluye el token privado: sessions/.cuotafacil/api.json
 sessions/
 auth_info/
 *.session

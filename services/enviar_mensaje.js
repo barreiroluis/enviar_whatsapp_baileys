@@ -1,5 +1,5 @@
 import { persistAcceptedMessage } from "../utils/persistAcceptedMessage.js";
-import { getSock } from "../whatsapp.js";
+import { getSock, isWhatsAppReady } from "../whatsapp.js";
 import { getApiOutbox } from "./api_outbox.js";
 import { cleanNumber, jidToPhone, toCrmJid } from "../utils/cleanNumber.js";
 import { getCurrentDateTime, getCurrentDateTimeUtc } from "../utils/date.js";
@@ -20,7 +20,7 @@ export async function enviar_mensaje({
 }) {
   const sock = getSock(account_key);
 
-  if (!sock || !sock.user) {
+  if (!isWhatsAppReady(account_key)) {
     const error = new Error(`WhatsApp no conectado (${account_key})`);
     error.code = "WHATSAPP_DISCONNECTED";
     throw error;
@@ -31,7 +31,7 @@ export async function enviar_mensaje({
   }
 
   // 👈 cleanNumber YA devuelve JID
-  const fromJid = cleanNumber(sock.user.id.split(":")[0]);
+  const fromJid = cleanNumber(sock.user.id);
   const toJid = cleanNumber(to);
 
   if (!fromJid || !toJid) {

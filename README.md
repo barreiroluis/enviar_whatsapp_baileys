@@ -73,19 +73,33 @@ Compatibilidad:
 
 ## Cola centralizada de CuotaFácil
 
-Configurar en cada instancia:
+No hace falta actualizar el egg ni agregar variables de entorno. El repositorio
+incluye la URL pública de CuotaFácil y los directorios predeterminados en
+`config/runtime.js`.
 
-```dotenv
-ID_EMPRESA=123
-CF_QUEUE_URL=https://cuotafacil.com/include/notificaciones_cola_api.php
-CF_QUEUE_TOKEN=<token derivado para esa empresa>
-CF_QUEUE_ACK_DIR=./queue-acks
+Al reiniciar desde CuotaFácil, PHP verifica el servidor de la empresa y entrega
+su configuración mediante la API de archivos de Pterodactyl:
+
+```
+sessions/.cuotafacil/api.json
 ```
 
-CuotaFácil emite el token con `php scripts/notificaciones_cola.php token 123`.
-El secreto maestro `WHATSAPP_QUEUE_SECRET` queda exclusivamente en PHP.
-La URL debe ser HTTPS; HTTP se permite sólo en localhost para pruebas.
-El proxy debe reenviar Authorization y la URL no puede redirigir.
+Ese archivo privado contiene versión, ID de empresa, URL y token derivado. Está
+protegido con permisos 600 dentro de una carpeta 700, ignorado por Git y preservado
+por la limpieza de autenticación de WhatsApp. El secreto maestro nunca sale de PHP.
+La Client API del panel necesita permisos para listar, crear, escribir, leer y
+cambiar permisos de archivos. El archivo nunca se sirve desde `public/`.
+
+Si la configuración llega mientras Node ya está iniciado, el consumidor la detecta
+en su siguiente consulta. Para cambiar un token ya cargado, reiniciar desde CuotaFácil.
+Reiniciar desde Pterodactyl reutiliza el archivo privado existente.
+
+Los valores predeterminados son URL
+`https://cuotafacil.com/include/notificaciones_cola_api.php`, ACKs en `./queue-acks`
+y eventos en `./api-outbox`. Se conservan las variables `CF_QUEUE_URL`,
+`CF_QUEUE_TOKEN`, `CF_QUEUE_ACK_DIR`, `CF_API_OUTBOX_DIR` como alternativa manual.
+El archivo privado prevalece sobre URL, identidad y token antiguos del entorno.
+`CF_RUNTIME_CONFIG_PATH` permite cambiar su ubicación en instalaciones especiales.
 
 Cada diez segundos el consumidor retira trabajos de uno en uno. PHP verifica
 criterios y recalcula el mensaje al reservarlo. Node sólo recibe `to`, `message`,
@@ -100,12 +114,12 @@ incierto no se reenvía automáticamente. La reserva vencida se revisa en CuotaF
 La cola financiera y el reporte diario ya no se generan dentro de Node.
 
 `/health` informa `notification_mode: "cuotafacil-api"` y `queue_configured`.
-Sin URL/token el proceso informa su estado, pero no gestiona cuentas ni envía mensajes.
+Sin token privado ni token por entorno, el proceso informa su estado, pero no gestiona cuentas ni envía mensajes.
 `WA_INTERNAL_CRON_ENABLED` es obsoleta y nunca activa el cron financiero viejo.
 La API `/send` conserva compatibilidad para recibos y otros avisos decididos en PHP.
 
-Para migrar: preparar esquema y cron PHP, detener el Node anterior, configurar y
-reiniciar este consumidor, y finalmente activar la empresa en CuotaFácil. No ejecutar
+Para migrar: preparar esquema y cron PHP, desplegar Node y reiniciar desde
+CuotaFácil para entregar la configuración privada; finalmente activar la empresa. No ejecutar
 el cron viejo junto a la cola nueva. El procedimiento completo está en
 `cuotafacil.com/docs/notificaciones-centralizadas.md`.
 
@@ -133,34 +147,54 @@ Cada empresa usa su propia subcarpeta para evitar mezclar eventos si se reutiliz
 una instancia. El registro incluye texto y debe mantenerse privado, como las sesiones.
 La API puede recibir un registro aceptado antes de que su cuenta se diera de baja.
 
-Para desplegar, actualizar primero PHP y ejecutar
-`php scripts/notificaciones_cola.php migrar`. Después desplegar Node con `npm ci`.
-Retirar las variables `SQL_*` del egg o permitir dejarlas vacías. Al reiniciar desde
-CuotaFácil se vacían las credenciales heredadas y se configura el token. Se conserva
-la conexión SQL del servidor PHP; sólo PHP accede a la base.
+Para desplegar, actualizar primero PHP y después reiniciar Node con el despliegue
+habitual. Su primera solicitud autenticada aplica automáticamente el esquema
+pendiente en PHP. No se ejecutan comandos PHP desde Pterodactyl.
+El egg existente sigue funcionando: sus variables SQL antiguas no se utilizan.
+No se modifican reglas ni variables del egg durante el reinicio. En instancias
+nuevas, los campos SQL requeridos por eggs antiguos reciben marcadores sin acceso
+a una base real. Sólo PHP accede a la base de datos.
 
 ## Manejo de sesiones perdidas
 
-Cuando WhatsApp devuelve `loggedOut` (por ejemplo `401`), el servicio ahora:
+Sólo una conexión `open` permite enviar. Las credenciales guardadas por sí solas
+no significan que la cuenta esté conectada. Las operaciones se serializan por
+cuenta y los eventos de sockets anteriores se descartan.
 
-- marca estado `session_lost`
-- elimina solo los archivos JSON de autenticacion de esa cuenta; conserva subcarpetas de otras cuentas
-- reintenta iniciar para generar un nuevo QR
-- conserva las sesiones que WhatsApp acepta como validas
+- `500 Stream Errored (ack)` reconecta conservando autenticación.
+- `440` activa cinco minutos de pausa, también al solicitar QR.
+- Los intentos se cuentan en una ventana de diez minutos, incluso si hubo opens breves.
+- Una sesión inválida queda `session_lost`; se conserva hasta solicitar QR manualmente.
+- `qr_expired` espera que el usuario solicite otro QR.
+- Al arrancar se restauran todas las cuentas registradas. El inventario se vuelve
+  a consultar cada minuto, sin bloquear el servidor HTTP ni abrir QR automáticos.
 
-Estados SSE relevantes en `GET /qr`:
+Estados SSE: `connected`, `connecting`, `qr`, `disconnected`, `reconnecting`,
+`conflict_detected`, `reconnect_cooldown`, `session_lost` y `qr_expired`.
 
-- `connected`
-- `qr`
-- `disconnected`
-- `reconnecting` (incluye `attempt` y `delayMs`)
-- `session_lost` (incluye `requiresQr: true` mientras se reinicia la cuenta)
+Variables opcionales (todas tienen valores predeterminados y no requieren cambiar el egg):
 
-Variables opcionales:
+- `WA_SESSION_PATH` y `WA_MULTI_SESSION_ROOT`: `./sessions`.
+- `WA_RECONNECT_DELAY_MS`: `5000`; `WA_MAX_RECONNECT_ATTEMPTS`: `8`.
+- `WA_RECONNECT_COOLDOWN_MS` y `WA_CONFLICT_COOLDOWN_MS`: `300000`.
+- `WA_STARTUP_TIMEOUT_MS`: `15000`, para autenticación, versión y descargas.
 
-- `WA_SESSION_PATH` (default `./sessions`)
-- `WA_MULTI_SESSION_ROOT` (default `./sessions`)
-- `WA_RECONNECT_DELAY_MS` (default `5000`)
+## Recepción y confirmaciones
+
+Los lotes completos de mensajes individuales entrantes, incluidos envoltorios
+esporádicos/temporales, se normalizan y persisten con `messages.receive` por API.
+Los adjuntos se descargan con límite de 5 MB; si no se pueden descargar se registra
+la causa junto al texto. PHP valida el contenido y lo guarda fuera de la raíz
+pública. Su descarga requiere sesión, permiso y pertenencia a la empresa.
+Los estados del proveedor se guardan con `messages.status` y se muestran en la
+cola por separado de la aceptación del envío; un error no provoca un reenvío.
+No se imputa un pago automáticamente al recibir un comprobante.
+
+Antes de desplegar Node, actualizar PHP. El esquema se migra automáticamente
+por versión al primer acceso, con bloqueo y reintento ante fallos.
+Conservar `api-outbox`: ahora también
+contiene temporalmente adjuntos entrantes pendientes de sincronizar. Las pruebas
+simulan sockets y usan API HTTP aislada; no envían WhatsApp reales.
 
 ## Seguridad para repositorio publico
 

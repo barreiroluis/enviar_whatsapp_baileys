@@ -13,7 +13,7 @@ export function jidToPhone(numberOrJid) {
   if (!numberOrJid) return null;
 
   const value = String(numberOrJid).trim();
-  const localPart = value.includes("@") ? value.split("@")[0] : value;
+  const localPart = (value.includes("@") ? value.split("@")[0] : value).split(":")[0];
   const digits = localPart.replace(/\D/g, "");
 
   if (!isValidPhoneDigits(digits)) return null;
@@ -37,8 +37,8 @@ export function cleanNumber(number) {
   }
 
   if (value.endsWith("@lid")) {
-    const digits = jidToPhone(value);
-    return digits ? `${digits}@lid` : null;
+    const digits = value.split('@')[0].split(':')[0];
+    return /^[0-9]{6,30}$/.test(digits) ? `${digits}@lid` : null;
   }
 
   const digits = jidToPhone(value);
@@ -53,8 +53,8 @@ export function toCrmJid(numberOrJid) {
   const value = String(numberOrJid).trim();
 
   if (value.endsWith("@lid")) {
-    const digits = jidToPhone(value);
-    return digits ? `${digits}@lid` : null;
+    const digits = value.split('@')[0].split(':')[0];
+    return /^[0-9]{6,30}$/.test(digits) ? `${digits}@lid` : null;
   }
 
   const digits = jidToPhone(value);

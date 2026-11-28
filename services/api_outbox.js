@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { getApiConfig } from '../config/runtime.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { cuotafacilRequest } from './cuotafacil_api.js';
 
@@ -37,5 +38,5 @@ export function createApiOutbox({ directory, request = cuotafacilRequest }) {
 
 let outbox;
 export function getApiOutbox() {
-  return outbox ||= createApiOutbox({directory:path.join(path.resolve(process.env.CF_API_OUTBOX_DIR || './api-outbox'),`empresa-${Number(process.env.ID_EMPRESA || 0)}`)});
+  return outbox ||= createApiOutbox({directory:path.join(path.resolve(getApiConfig().outboxDir),`empresa-${getApiConfig().empresa}`)});
 }

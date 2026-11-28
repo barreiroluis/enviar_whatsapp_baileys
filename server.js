@@ -1,9 +1,11 @@
 import express from "express";
+import { getApiConfig } from "./config/runtime.js";
 import {
   addQRClient,
   disconnectWhatsAppAccount,
   getDefaultAccountKey,
   getSock,
+  isWhatsAppReady,
   getWhatsAppAccountStatus,
   initWhatsApp,
   listWhatsAppRuntimeAccounts,
@@ -29,7 +31,7 @@ app.use((req, res, next) => {
   next();
 });
 
-const ID_EMPRESA = Number(process.env.ID_EMPRESA || 0);
+const getEmpresa = () => getApiConfig().empresa;
 
 function normalizeAccountKey(value = "default") {
   const safe = String(value || "default")
@@ -43,7 +45,7 @@ function publicAccountPayload(row) {
   const status = getWhatsAppAccountStatus(row.account_key || "default");
   return {
     id: Number(row.id || 0) || null,
-    id_empresa: Number(row.id_empresa || ID_EMPRESA) || ID_EMPRESA || null,
+    id_empresa: Number(row.id_empresa || getEmpresa()) || getEmpresa() || null,
     id_sucursal:
       row.id_sucursal == null ? null : Number(row.id_sucursal || 0) || null,
     nombre: row.nombre || "",
@@ -52,6 +54,8 @@ function publicAccountPayload(row) {
     es_default: Number(row.es_default || 0) === 1,
     estado: row.estado || status.status,
     runtime: status,
+    runtime_error: row.runtime_error || null,
+    runtime_reconnect_at: row.runtime_reconnect_at || null,
     fecha_baja: row.fecha_baja || null,
     created_at: row.created_at || null,
     updated_at: row.updated_at || null,
@@ -70,9 +74,10 @@ app.get("/health", async (req, res) => {
     }
     res.json({
       ok: true,
-      id_empresa: ID_EMPRESA || null,
+      id_empresa: getEmpresa() || null,
       notification_mode: "cuotafacil-api",
       database_connection: false,
+      api_config_source: getApiConfig().source,
       queue_configured: queueConfigured(),
       api_available: apiAvailable,
       default_account: getWhatsAppAccountStatus(getDefaultAccountKey()),
@@ -89,7 +94,7 @@ app.get("/health", async (req, res) => {
 app.get("/qr", async (req, res) => {
   try {
     await resolveAccountKey({account_key:getDefaultAccountKey()});
-    await initWhatsApp(getDefaultAccountKey());
+    await initWhatsApp(getDefaultAccountKey(),{manual:true});
   } catch (err) {
     logError("❌ Error inicializando cuenta default para QR", err, {
       accountKey: getDefaultAccountKey(),
@@ -113,7 +118,7 @@ app.get("/qr", async (req, res) => {
     try {
       const raw = chunk.toString().replace(/^data: /, "").trim();
       const parsed = JSON.parse(raw);
-      console.log(`[SSE] → ${JSON.stringify(parsed)}`);
+      console.log(`[SSE] → ${JSON.stringify({...parsed,...(parsed.qr ? {qr:"[omitido]"} : {})})}`);
     } catch {}
     return _write(chunk);
   };
@@ -130,7 +135,7 @@ app.get("/accounts", async (req, res) => {
     const accounts = await getNotificationAccounts();
     res.json({
       ok: true,
-      id_empresa: ID_EMPRESA || null,
+      id_empresa: getEmpresa() || null,
       notification_mode: "cuotafacil-api",
       database_connection: false,
       queue_configured: queueConfigured(),
@@ -156,7 +161,7 @@ app.post("/accounts", async (req, res) => {
     const idSucursal = Number(req.body.id_sucursal || 0) || null;
 
     await createNotificationAccount({account_key:accountKey,nombre,id_sucursal:idSucursal});
-    await initWhatsApp(accountKey);
+    await initWhatsApp(accountKey,{manual:true});
 
     res.status(201).json({
       ok: true,
@@ -174,7 +179,7 @@ app.get("/accounts/:accountKey/qr", async (req, res) => {
   const accountKey = normalizeAccountKey(req.params.accountKey);
   try {
     await resolveAccountKey({account_key:accountKey});
-    await initWhatsApp(accountKey);
+    await initWhatsApp(accountKey,{manual:true});
   } catch (err) {
     logError("❌ Error inicializando cuenta para QR", err, { accountKey });
     return res.status(503).json({ok:false,msg:"No se pudo consultar la cuenta en CuotaFácil"});
@@ -287,7 +292,7 @@ const sendWithApi = async (req, res) => {
     const accountKey = await resolveAccountKey({ account_key, id_sucursal });
     await initWhatsApp(accountKey);
 
-    if (!getSock(accountKey)?.user) {
+    if (!isWhatsAppReady(accountKey)) {
       return respondSend(503, {
         ok: false,
         msg: `WhatsApp no conectado (${accountKey})`,
