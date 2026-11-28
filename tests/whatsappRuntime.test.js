@@ -109,3 +109,16 @@ test('el socket no instala pausa automática por fallos de descifrado',async()=>
  assert.equal(f.runtime.isWhatsAppReady('default'),true);assert.equal(f.runtime.isWhatsAppReady('centro'),true);
  assert.equal(f.timers.length,0);assert.equal(f.cleared.length,0);
 });
+
+test('consola informa conexión utilizable, reintento y sesión perdida sin duplicar open',async()=>{
+ const logs=[];const logger=Object.fromEntries(['info','warn','error'].map(level=>[level,(message,data)=>logs.push({level,message,data})]));
+ const f=fixture({logger});await f.runtime.initWhatsApp();
+ assert.ok(logs.some(l=>l.message.startsWith('🟠') && l.data.account_key==='default'));
+ assert.equal(logs.some(l=>l.message.startsWith('🟢')),false);
+ const sock=f.sockets[0];sock.ev.emit('connection.update',{connection:'open'});await drain();
+ sock.ev.emit('connection.update',{connection:'open'});await drain();
+ assert.equal(logs.filter(l=>l.message.startsWith('🟢')).length,1);
+ await f.close(408);assert.ok(logs.some(l=>l.message.includes('reconectando automáticamente')));
+ await f.advance();await f.close(401);
+ assert.ok(logs.some(l=>l.level==='error' && l.message.startsWith('🔴') && l.message.includes('QR')));
+});

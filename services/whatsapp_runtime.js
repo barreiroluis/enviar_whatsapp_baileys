@@ -33,6 +33,22 @@ export function createWhatsAppRuntime({makeSocket,loadAuth,fetchVersion,clearAut
     await publish(action,data);
   }
   async function status(s,estado,extra={}) {
+    const notices={
+      conectando:['info','🟠 WhatsApp conectando…'],
+      pendiente_qr:['warn','🟠 WhatsApp pendiente de vinculación: escaneá el QR.'],
+      conectada:['info',ready(s.key) ? '🟢 WhatsApp conectado correctamente y listo para enviar.' : '🟠 WhatsApp conectado; esperando identidad de la cuenta.'],
+      desconectada:['warn','🟠 WhatsApp desconectado.'],
+      reconectando:['warn','🟠 WhatsApp reconectando automáticamente.'],
+      pausa_reconexion:['warn','🟠 WhatsApp en pausa por intentos de reconexión. Se reintentará automáticamente.'],
+      conflicto:['error','🔴 WhatsApp detectó un conflicto de sesión. Reconexión temporalmente en espera.'],
+      requiere_vinculacion:['error','🔴 WhatsApp perdió la sesión. Necesita volver a vincularse con QR.'],
+      qr_expirado:['warn','🟠 El QR de WhatsApp expiró. Generá uno nuevo.'],
+    };
+    if(s.consoleStatus!==estado){
+      s.consoleStatus=estado;
+      const notice=notices[estado];
+      if(notice)logger[notice[0]]?.(notice[1],{account_key:s.key,...(s.nextReconnectAt ? {reconnect_at:new Date(s.nextReconnectAt).toISOString()} : {})});
+    }
     lastObserved=Math.max(now(),lastObserved+1);
     try{await event('accounts.status',{account_key:s.key,estado,observado_at:new Date(lastObserved).toISOString(),
       last_error:s.lastDisconnect?.message || null,reconnect_until:s.nextReconnectAt ? new Date(s.nextReconnectAt).toISOString():null,...extra});}
@@ -153,7 +169,7 @@ export function createWhatsAppRuntime({makeSocket,loadAuth,fetchVersion,clearAut
           for(const raw of messages)s.incoming=s.incoming.catch(()=>{}).then(()=>receive(s,sock,raw,epoch));
           void s.incoming.catch(error=>logger.error?.('Fallo guardando recepción',{account_key:s.key,error:error.message}));
         });
-      }catch(error){if(epoch===s.epoch){s.status='disconnected';retry(s,'startup_error');}throw error;}
+      }catch(error){if(epoch===s.epoch){logger.error?.('🔴 No se pudo iniciar WhatsApp.',{account_key:s.key,error:error.message});s.status='disconnected';retry(s,'startup_error');}throw error;}
     });
   }
   async function disconnectWhatsAppAccount(key='default') {
