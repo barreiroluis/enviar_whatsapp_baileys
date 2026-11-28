@@ -7,7 +7,8 @@ export function observeSignalFailures(repository, onFailure) {
     repository[name]=async(...args)=>{
       try {return await decrypt(...args);}
       catch(error) {
-        if(/\bBad MAC\b/i.test(String(error?.message || ''))) {
+        const message=String(error?.message || '');
+        if(/\bBad MAC\b/i.test(message) || message==='No matching sessions found for message') {
           try {onFailure();} catch {}
         }
         throw error;
