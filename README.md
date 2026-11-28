@@ -7,7 +7,8 @@ CuotaFácil decide destinatarios, importes, textos y horarios. Node no consulta 
 
 - Node.js 20.9+
 - NPM
-- (Opcional) MySQL si `DATABASE=mysql`
+- API de CuotaFácil configurada con un token por empresa
+- Almacenamiento persistente para sesiones, `queue-acks` y `api-outbox`
 
 ## Instalacion
 
@@ -98,8 +99,8 @@ Una desconexión comprobada antes del despacho permite reintento; un resultado
 incierto no se reenvía automáticamente. La reserva vencida se revisa en CuotaFácil.
 La cola financiera y el reporte diario ya no se generan dentro de Node.
 
-`/health` informa `notification_mode: "cuotafacil-queue"` y `queue_configured`.
-Sin URL/token el proceso mantiene la API de envíos puntuales y no consume cola.
+`/health` informa `notification_mode: "cuotafacil-api"` y `queue_configured`.
+Sin URL/token el proceso informa su estado, pero no gestiona cuentas ni envía mensajes.
 `WA_INTERNAL_CRON_ENABLED` es obsoleta y nunca activa el cron financiero viejo.
 La API `/send` conserva compatibilidad para recibos y otros avisos decididos en PHP.
 
@@ -107,6 +108,36 @@ Para migrar: preparar esquema y cron PHP, detener el Node anterior, configurar y
 reiniciar este consumidor, y finalmente activar la empresa en CuotaFácil. No ejecutar
 el cron viejo junto a la cola nueva. El procedimiento completo está en
 `cuotafacil.com/docs/notificaciones-centralizadas.md`.
+
+## Todo el acceso a datos por API
+
+Node no distribuye driver MySQL, no abre conexiones de base de datos y no usa
+`DATABASE` ni `SQL_*`. La misma API autenticada de CuotaFácil atiende:
+
+- `accounts.list`, `accounts.resolve`, `accounts.create`, `accounts.status`, `accounts.delete`.
+- `messages.save`: guarda en el CRM un mensaje ya aceptado por WhatsApp.
+- `claim` y `ack`: consumo y confirmación de la cola.
+
+Los mensajes se deduplican por empresa e ID de WhatsApp en PHP. Los eventos de
+estado tienen fecha de observación para que los reintentos retrasados no cambien
+una cuenta conectada por un estado anterior. Las sesiones de Baileys permanecen
+locales; nunca se envían sus archivos de autenticación a esta API.
+
+```dotenv
+CF_API_OUTBOX_DIR=./api-outbox
+```
+
+Conservar ese directorio al reiniciar. Guarda eventos pendientes de cuentas y
+mensajes; si la API falla se sincronizan después, sin repetir el envío WhatsApp.
+Cada empresa usa su propia subcarpeta para evitar mezclar eventos si se reutiliza
+una instancia. El registro incluye texto y debe mantenerse privado, como las sesiones.
+La API puede recibir un registro aceptado antes de que su cuenta se diera de baja.
+
+Para desplegar, actualizar primero PHP y ejecutar
+`php scripts/notificaciones_cola.php migrar`. Después desplegar Node con `npm ci`.
+Retirar las variables `SQL_*` del egg o permitir dejarlas vacías. Al reiniciar desde
+CuotaFácil se vacían las credenciales heredadas y se configura el token. Se conserva
+la conexión SQL del servidor PHP; sólo PHP accede a la base.
 
 ## Manejo de sesiones perdidas
 
@@ -152,7 +183,7 @@ La limpieza de autenticacion conserva las rutas existentes y elimina unicamente
 los archivos JSON del directorio de la cuenta. Nunca elimina subdirectorios,
 porque la sesion default puede contener las sesiones de otras cuentas.
 
-Si WhatsApp devuelve un ID de mensaje y luego falla el guardado del chat en
-MySQL, la API conserva la respuesta exitosa y registra el fallo con ese ID.
-El registro fallido no se reintenta automaticamente. Esta respuesta indica
-aceptacion del envio, no confirmacion de entrega al destinatario.
+Si WhatsApp devuelve un ID de mensaje, se conserva la aceptación del envío.
+El registro del chat se guarda primero en `api-outbox` y se sincroniza por API
+cada diez segundos. Un fallo de esa sincronización no vuelve a enviar el WhatsApp.
+La aceptación no confirma la entrega al destinatario.

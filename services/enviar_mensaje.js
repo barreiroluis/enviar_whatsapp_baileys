@@ -1,8 +1,8 @@
 import { persistAcceptedMessage } from "../utils/persistAcceptedMessage.js";
 import { getSock } from "../whatsapp.js";
-import { saveMessageMysql } from "../adapter/mysql.js";
+import { getApiOutbox } from "./api_outbox.js";
 import { cleanNumber, jidToPhone, toCrmJid } from "../utils/cleanNumber.js";
-import { getCurrentDateTime } from "../utils/date.js";
+import { getCurrentDateTime, getCurrentDateTimeUtc } from "../utils/date.js";
 import { resolveMediaFromUrl } from "../utils/media.js";
 import { logError } from "../utils/logger.js";
 import { resolveAppTimeZone } from "../utils/timezone.js";
@@ -96,27 +96,17 @@ export async function enviar_mensaje({
     timezone: resolveAppTimeZone(),
   });
 
-  // 💾 Guardar SOLO lo que manda el sistema
-  if (process.env.DATABASE === "mysql") {
-    await persistAcceptedMessage({
-      id_msg, account_key, source, logError,
-      persist: () => saveMessageMysql(
-        fromCrmContact,
-        toCrmContact,
-        sentMessageText,
-        null,
-        id_msg,
-        "",
-        id_operador,
-        {
-          to_transport_jid: toCrmContact,
-          chat_id_context: toCrmContact,
-          numero_emisor_context: fromCrmContact,
-          account_key_context: account_key,
-        },
-      ),
+  // Persistir el evento antes de confirmarlo. La caída de la API no reenvía WhatsApp.
+  await persistAcceptedMessage({
+    id_msg,account_key,source,logError,
+    persist:()=>{
+      if (!id_msg) throw new Error('WhatsApp no devolvió un ID de mensaje');
+      return getApiOutbox().publish('messages.save',{
+      from:fromCrmContact,to:toCrmContact,message:sentMessageText,adjunto:adjunto || null,
+      id_msg,account_key,fecha_reg:getCurrentDateTimeUtc(),
     });
-  }
+    },
+  });
 
   return {
     msg: "Whatsapp Enviado",

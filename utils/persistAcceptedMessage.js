@@ -1,4 +1,4 @@
-// A database failure after WhatsApp acceptance must not invite a resend.
+// A persistence failure after WhatsApp acceptance must not invite a resend.
 export async function persistAcceptedMessage({ persist, id_msg, account_key, source, logError }) {
   try {
     await persist();

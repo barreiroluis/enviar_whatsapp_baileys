@@ -36,3 +36,6 @@ node_modules.pre-rc14/
 
 # Confirmaciones de cola pendientes (no contienen sesiones)
 queue-acks/
+
+# Eventos pendientes de sincronizar con la API
+api-outbox/

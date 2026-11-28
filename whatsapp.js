@@ -7,11 +7,11 @@ import makeWASocket, {
 import { clearAuthFiles } from "./utils/sessionFiles.js";
 import path from "node:path";
 import Pino from "pino";
-import { isMySQL, runQuery } from "./database.js";
+import { apiConfigured } from "./services/cuotafacil_api.js";
+import { getApiOutbox } from "./services/api_outbox.js";
 import { logError } from "./utils/logger.js";
 
 const DEFAULT_ACCOUNT_KEY = "default";
-const ID_EMPRESA = Number(process.env.ID_EMPRESA || 0);
 const LEGACY_SESSION_PATH = process.env.WA_SESSION_PATH || "./sessions";
 const MULTI_SESSION_ROOT =
   process.env.WA_MULTI_SESSION_ROOT || process.env.WA_SESSION_ROOT || "./sessions";
@@ -183,6 +183,8 @@ function logOutgoingMessageStatus(accountKey, { key, update }) {
   });
 }
 
+let lastStatusTimestamp = 0;
+
 async function updateNotificationAccountStatus(
   accountKey,
   {
@@ -193,39 +195,15 @@ async function updateNotificationAccountStatus(
     touchDisconnected = false,
   } = {},
 ) {
-  if (!isMySQL || !ID_EMPRESA || !estado) return;
+  if (!apiConfigured() || !estado) return;
   try {
-    await runQuery(
-      `
-      UPDATE whatsapp_notificacion_cuentas
-      SET estado = ?,
-          numero = COALESCE(NULLIF(?, ''), numero),
-          ultimo_qr_at = CASE WHEN ? = 1 THEN NOW() ELSE ultimo_qr_at END,
-          conectado_at = CASE WHEN ? = 1 THEN NOW() ELSE conectado_at END,
-          desconectado_at = CASE WHEN ? = 1 THEN NOW() ELSE desconectado_at END,
-          updated_at = CURRENT_TIMESTAMP
-      WHERE id_empresa = ?
-        AND account_key = ?
-        AND (fecha_baja IS NULL OR fecha_baja = '0000-00-00 00:00:00')
-      LIMIT 1
-      `,
-      [
-        estado,
-        numero || "",
-        touchQr ? 1 : 0,
-        touchConnected ? 1 : 0,
-        touchDisconnected ? 1 : 0,
-        ID_EMPRESA,
-        normalizeAccountKey(accountKey),
-      ],
-    );
-  } catch (err) {
-    if (err?.code !== "ER_NO_SUCH_TABLE") {
-      logError("❌ Error actualizando estado de cuenta WhatsApp", err, {
-        accountKey,
-        estado,
-      });
-    }
+    lastStatusTimestamp=Math.max(Date.now(),lastStatusTimestamp+1);
+    await getApiOutbox().publish('accounts.status', {
+      account_key:normalizeAccountKey(accountKey),estado,numero:numero || null,
+      touchQr,touchConnected,touchDisconnected,observado_at:new Date(lastStatusTimestamp).toISOString(),
+    });
+  } catch (error) {
+    logError('Estado de cuenta pendiente de sincronización con CuotaFácil',error,{accountKey,estado});
   }
 }
 
