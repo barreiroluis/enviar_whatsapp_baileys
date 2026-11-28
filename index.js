@@ -24,6 +24,8 @@ async function restore() {
   finally {try {await initWhatsApp();} catch(error) {logError('No se pudo restaurar la cuenta principal',error);} restoring=false;}
 }
 app.listen(process.env.PORT || 3000, () => {
+  // Señal de disponibilidad esperada por el egg actual de Pterodactyl.
+  console.log('Server started successfully.');
   console.log(`API WhatsApp iniciada. Cola CuotaFácil: ${queueConfigured() ? 'configurada' : 'sin configurar'}`);
   if (process.env.WA_INTERNAL_CRON_ENABLED && !['0','false','no','off'].includes(process.env.WA_INTERNAL_CRON_ENABLED.toLowerCase())) {
     console.warn('WA_INTERNAL_CRON_ENABLED es obsoleta: los recordatorios se generan exclusivamente en CuotaFácil.');
