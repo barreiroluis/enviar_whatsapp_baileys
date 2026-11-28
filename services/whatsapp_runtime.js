@@ -99,7 +99,7 @@ export function createWhatsAppRuntime({makeSocket,loadAuth,fetchVersion,clearAut
       stopTimer(s);s.status='connecting';await status(s,'conectando');
       try {
         const {state,saveCreds}=await bounded(loadAuth(s.sessionPath),startupMs,'Lectura de sesión agotada');
-        if(!allowQr && !state.creds?.registered){s.status='disconnected';await status(s,'desconectada');return;}
+        if(!allowQr && !state.creds?.me?.id && !state.creds?.registered){s.status='disconnected';await status(s,'desconectada');return;}
         const resolved=await resolveVersion();if(epoch!==s.epoch)return;
         const generation=++s.generation;
         const sock=makeSocket({auth:state,version:resolved,printQRInTerminal:false,syncFullHistory:false,
@@ -131,7 +131,7 @@ export function createWhatsAppRuntime({makeSocket,loadAuth,fetchVersion,clearAut
           if(s.blocked)return;
           const invalid=[401,403,405,411].includes(code) || (code===500 && !lower.includes('stream errored (ack)'));
           if(invalid){s.requiresRelink=true;s.status='session_lost';s.manualQr=false;await status(s,'requiere_vinculacion',{touchDisconnected:true});broadcast(s,{status:'session_lost',reason:message,requiresQr:true,sessionPreserved:true});return;}
-          if(lower.includes('qr refs attempts ended') || (code===408 && s.manualQr && !state.creds?.registered)){
+          if(lower.includes('qr refs attempts ended') || (code===408 && s.manualQr && !state.creds?.me?.id && !state.creds?.registered)){
             s.status='qr_expired';s.manualQr=false;await status(s,'qr_expirado',{touchDisconnected:true});broadcast(s,{status:'qr_expired',requiresQr:true});return;
           }
           await status(s,'desconectada',{touchDisconnected:true});

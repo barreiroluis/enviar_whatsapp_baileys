@@ -94,3 +94,10 @@ test('resuelve LID usando el almacén local de Baileys para asociar respuestas',
  sock.ev.emit('messages.upsert',{type:'notify',messages:[{key:{id:'lid-in',remoteJid:'123456789012345678@lid'},message:{conversation:'Respuesta'}}]});
  await drain();const event=f.events.find(e=>e.action==='messages.receive');assert.equal(event.data.from,'5493804000000@c.us');assert.equal(event.data.chat_id,'123456789012345678@lid');
 });
+
+test('restaura sesión vinculada por QR con me.id aunque registered siga false',async()=>{
+ const f=fixture({loadAuth:async()=>({state:{creds:{registered:false,me:{id:'5493804000001@s.whatsapp.net'}}},saveCreds:async()=>{}})});
+ await f.runtime.restoreAccounts([{account_key:'default'}]);assert.equal(f.sockets.length,1);assert.equal(f.cleared.length,0);
+ f.sockets[0].ev.emit('connection.update',{connection:'open'});await drain();assert.equal(f.runtime.isWhatsAppReady(),true);
+ await f.close(408);assert.equal(f.runtime.getWhatsAppAccountStatus().status,'reconnecting');
+});

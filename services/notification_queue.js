@@ -14,7 +14,13 @@ export function createQueueClient({ url, token, empresa, fetchImpl = fetch }) {
       body: JSON.stringify({ ...data, action, id_empresa: empresa }),
       signal: AbortSignal.timeout(15000),
     });
-    const result = await response.json();
+    let result;
+    try { result = await response.json(); }
+    catch {
+      const temporary=response.status===408 || response.status===429 || response.status>=500;
+      throw Object.assign(new Error(`API de CuotaFácil: HTTP ${response.status}, respuesta no JSON. ${temporary ? 'Servicio temporalmente no disponible; se reintentará automáticamente.' : 'Revisá la URL y la respuesta del servidor.'}`),{code:'CF_API_NON_JSON',status:response.status,retryable:temporary});
+    }
+    if (!result || typeof result!=='object' || Array.isArray(result)) throw new Error(`API de CuotaFácil: HTTP ${response.status}, formato de respuesta inválido`);
     if (!response.ok || result.ok !== true) throw new Error(`Cola CuotaFácil: HTTP ${response.status} ${result.error || ''}`);
     return result;
   };

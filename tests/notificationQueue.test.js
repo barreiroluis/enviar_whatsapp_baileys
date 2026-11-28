@@ -114,3 +114,17 @@ test('errores del servidor impiden consumir nuevos trabajos',async()=>{
   const request=createQueueClient({url:'https://example.com/api',token:'b'.repeat(64),empresa:2,fetchImpl:async()=>({ok:false,status:401,json:async()=>({ok:false,error:'UNAUTHORIZED'})})});
   await assert.rejects(request('claim'),/401 UNAUTHORIZED/);
 });
+
+
+test('HTML durante reinicio informa HTTP y se recupera en la siguiente consulta',async()=>{
+  let attempts=0;
+  const request=createQueueClient({url:'https://example.com/api',token:'b'.repeat(64),empresa:2,fetchImpl:async()=>++attempts===1 ? new Response('<!DOCTYPE html><title>Servicio no disponible</title>',{status:502,headers:{'Content-Type':'text/html'}}) : Response.json({ok:true,job:null})});
+  await assert.rejects(request('claim'),error=>error.code==='CF_API_NON_JSON' && error.status===502 && error.retryable && !error.message.includes('<!DOCTYPE'));
+  assert.equal((await request('claim')).job,null);
+});
+test('HTML con HTTP 200 y JSON nulo también se rechazan sin aceptar el trabajo',async()=>{
+  for(const response of [new Response('<!DOCTYPE html>',{status:200}),Response.json(null)]) {
+    const request=createQueueClient({url:'https://example.com/api',token:'b'.repeat(64),empresa:2,fetchImpl:async()=>response});
+    await assert.rejects(request('ack'),/HTTP 200/);
+  }
+});
