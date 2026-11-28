@@ -3,7 +3,7 @@ import { getApiConfig } from '../config/runtime.js';
 import { apiConfigured } from './cuotafacil_api.js';
 import { createAckJournal, createNotificationWorker, createQueueClient } from './notification_queue.js';
 import { enviar_mensaje } from './enviar_mensaje.js';
-import { isWhatsAppReady, initWhatsApp } from '../whatsapp.js';
+import { isWhatsAppReady, initWhatsApp, listWhatsAppRuntimeAccounts } from '../whatsapp.js';
 import { logError } from '../utils/logger.js';
 
 let worker;
@@ -16,6 +16,7 @@ export async function processNotificationQueue() {
     request: createQueueClient(getApiConfig()),
     journal: createAckJournal(path.resolve(getApiConfig().ackDir)),
     send: enviar_mensaje,
+    canClaim: async()=>listWhatsAppRuntimeAccounts().some(account=>account.connected),
     ready: async account => { await initWhatsApp(account); return isWhatsAppReady(account); },
     logError,
   });

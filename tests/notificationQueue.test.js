@@ -128,3 +128,12 @@ test('HTML con HTTP 200 y JSON nulo también se rechazan sin aceptar el trabajo'
     await assert.rejects(request('ack'),/HTTP 200/);
   }
 });
+
+test('sin cuentas conectadas confirma ACKs pendientes pero no reserva ni consume intentos',async t=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'cf-queue-unlinked-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+ const journal=createAckJournal(dir);await journal.put({id:1,lease_token:'a'.repeat(64),status:'sent',id_msg:'accepted-before-restart'});
+ let claims=0,acks=0,connected=false;
+ const worker=createNotificationWorker({journal,canClaim:async()=>connected,ready:async()=>false,send:async()=>assert.fail('No despachar sin vincular'),request:async action=>{if(action==='ack'){acks++;return {ok:true};}claims++;return {job:null};}});
+ assert.equal((await worker.run()).waiting_connection,true);assert.equal(claims,0);assert.equal(acks,1);assert.equal((await journal.entries()).length,0);
+ connected=true;await worker.run();assert.equal(claims,1);
+});

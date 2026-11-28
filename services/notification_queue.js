@@ -49,7 +49,7 @@ export function createAckJournal(directory) {
   };
 }
 
-export function createNotificationWorker({ request, journal, send, ready, logError = () => {}, pause = ms => new Promise(r => setTimeout(r,ms)), maxJobs = 25 }) {
+export function createNotificationWorker({ request, journal, send, ready, canClaim = async()=>true, logError = () => {}, pause = ms => new Promise(r => setTimeout(r,ms)), maxJobs = 25 }) {
   let running = false;
   async function flush() {
     for (const entry of await journal.entries()) {
@@ -65,6 +65,7 @@ export function createNotificationWorker({ request, journal, send, ready, logErr
       try {
         await flush();
         for (let i=0;i<maxJobs;i++) {
+          if (!await canClaim()) return {sent,waiting_connection:true};
           const { job } = await request('claim');
           if (!job) break;
           if (!Number.isSafeInteger(job.id) || job.id < 1 || !/^[a-f0-9]{64}$/.test(job.lease_token || '')

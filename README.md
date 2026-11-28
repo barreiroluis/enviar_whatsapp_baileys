@@ -233,3 +233,15 @@ cuentas siguen operativas. Durante la pausa no se despachan nuevos trabajos por
 esa cuenta; los mensajes ya despachados conservan su tratamiento de ACK/incierto.
 Esta protección contiene el consumo; no corrige la causa criptográfica subyacente
 ni garantiza la recuperación de un mensaje que WhatsApp no vuelva a entregar.
+
+### Alta y recreación desde CuotaFácil
+
+CuotaFácil administra creación, recuperación y eliminación del servidor. La primera
+entrega del archivo privado aplica un reinicio automático; las consultas con el
+archivo ya verificado no lo reescriben ni reinician el bot. No requiere consola
+ni nuevas variables del egg. Al recrear se vincula nuevamente la cuenta incluida;
+las cuentas adicionales dadas de baja no se reactivan automáticamente.
+
+Sin cuentas conectadas, el consumidor sólo sincroniza ACKs guardados y espera;
+no reserva trabajos ni gasta sus intentos mientras falta escanear el QR o dura
+una pausa de reconexión. El productor financiero y los criterios siguen en PHP.
