@@ -101,3 +101,20 @@ test('restaura sesión vinculada por QR con me.id aunque registered siga false',
  f.sockets[0].ev.emit('connection.update',{connection:'open'});await drain();assert.equal(f.runtime.isWhatsAppReady(),true);
  await f.close(408);assert.equal(f.runtime.getWhatsAppAccountStatus().status,'reconnecting');
 });
+
+test('ráfaga de fallos finales pausa sólo esa cuenta y conserva autenticación',async()=>{
+ const f=fixture();await f.runtime.initWhatsApp('default');await f.runtime.initWhatsApp('centro');
+ for(const sock of f.sockets)sock.ev.emit('connection.update',{connection:'open'});await drain();
+ const bad=f.sockets[0];for(let n=0;n<5;n++)bad.opts.onDecryptionFailure();await drain();
+ assert.equal(f.runtime.isWhatsAppReady('default'),false);assert.equal(f.runtime.isWhatsAppReady('centro'),true);
+ assert.equal(f.runtime.getWhatsAppAccountStatus().status,'reconnect_cooldown');assert.equal(f.timers.at(-1).delay,120000);assert.equal(f.cleared.length,0);
+ await f.runtime.initWhatsApp('default',{manual:true});assert.equal(f.sockets.length,2);
+ bad.ev.emit('connection.update',{connection:'open'});await drain();assert.equal(f.runtime.isWhatsAppReady('default'),false);
+ await f.advance();assert.equal(f.sockets.length,3);assert.equal(f.cleared.length,0);
+});
+test('fallos aislados o de sockets anteriores no activan la protección',async()=>{
+ const f=fixture();await f.runtime.initWhatsApp();const sock=f.sockets[0];
+ for(let n=0;n<4;n++)sock.opts.onDecryptionFailure();await drain();assert.equal(f.timers.length,0);
+ await f.close(500,'Stream Errored (ack)');await f.advance();const before=f.timers.length;
+ for(let n=0;n<10;n++)sock.opts.onDecryptionFailure();await drain();assert.equal(f.timers.length,before);
+});

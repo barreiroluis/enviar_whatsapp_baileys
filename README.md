@@ -221,3 +221,15 @@ Si WhatsApp devuelve un ID de mensaje, se conserva la aceptación del envío.
 El registro del chat se guarda primero en `api-outbox` y se sincroniza por API
 cada diez segundos. Un fallo de esa sincronización no vuelve a enviar el WhatsApp.
 La aceptación no confirma la entrega al destinatario.
+
+### Protección ante tormentas de descifrado
+
+Las trazas repetidas `Bad MAC` se agrupan antes de formatearlas o escribirlas en
+logs. Si una cuenta acumula cinco fallos finales de descifrado en 30 segundos,
+el transporte cierra sólo su socket durante dos minutos para proteger CPU.
+Se muestra `reconnect_cooldown` / reconexiones en pausa y se reintenta después.
+No se borran credenciales ni se cambian claves o mensajes cifrados. Las otras
+cuentas siguen operativas. Durante la pausa no se despachan nuevos trabajos por
+esa cuenta; los mensajes ya despachados conservan su tratamiento de ACK/incierto.
+Esta protección contiene el consumo; no corrige la causa criptográfica subyacente
+ni garantiza la recuperación de un mensaje que WhatsApp no vuelva a entregar.
