@@ -5,13 +5,14 @@ import path from 'node:path';
 import { promises as fs } from 'node:fs';
 import { createAckJournal, createNotificationWorker, createQueueClient } from '../services/notification_queue.js';
 
-const job = { id:1, lease_token:'a'.repeat(64), to:'5493804000000', message:'Saldo calculado por CuotaFácil: $12,34', account_key:'sucursal_1', fallback_account_key:'default' };
+const job = { expires_at:'2099-01-01 00:00:00', id:1, lease_token:'a'.repeat(64), to:'5493804000000', message:'Saldo calculado por CuotaFácil: $12,34', account_key:'sucursal_1', fallback_account_key:'default' };
 async function setup(t, options = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(),'cf-queue-'));
   t.after(() => fs.rm(dir,{ recursive:true, force:true }));
   const journal = createAckJournal(dir);
   const acks = []; const sends = []; let remaining = [{ ...job }];
   const request = async (action,data) => {
+    if (action === 'dispatch') return {authorized:true};
     if (action === 'claim') return { job:remaining.shift() || null };
     acks.push(data); return { ok:true };
   };
@@ -49,10 +50,10 @@ test('un error después del despacho es incierto y no invita a reenviar',async t
   assert.equal(ctx.acks[0].status,'uncertain');
 });
 
-test('desconexión comprobada por enviar_mensaje sigue siendo un rechazo seguro',async t => {
+test('desconexión después de autorizar queda incierta por contrato conservador',async t => {
   const ctx=await setup(t,{ send:async()=>{throw Object.assign(new Error('Desconectado'),{ code:'WHATSAPP_DISCONNECTED' });} });
   await ctx.worker.run();
-  assert.equal(ctx.acks[0].status,'not_connected');
+  assert.equal(ctx.acks[0].status,'uncertain');
 });
 
 test('sin ID de WhatsApp se conserva resultado incierto',async t => {
@@ -68,7 +69,7 @@ test('un ACK perdido se recupera del disco al reiniciar, sin enviar otra vez',as
   const first=createNotificationWorker({
     journal:createAckJournal(dir), ready:async()=>true,pause:async()=>{},
     send:async()=>{sends++; return {id_msg:'accepted'};},
-    request:async action=>{ if(action==='claim'){claims++; return {job};} throw new Error('ACK perdido'); },
+    request:async action=>{ if(action==='dispatch')return {authorized:true};if(action==='claim'){claims++; return {job};} throw new Error('ACK perdido'); },
   });
   await assert.rejects(first.run(),/ACK perdido/);
   assert.equal((await createAckJournal(dir).entries()).length,1);
@@ -136,4 +137,26 @@ test('sin cuentas conectadas confirma ACKs pendientes pero no reserva ni consume
  const worker=createNotificationWorker({journal,canClaim:async()=>connected,ready:async()=>false,send:async()=>assert.fail('No despachar sin vincular'),request:async action=>{if(action==='ack'){acks++;return {ok:true};}claims++;return {job:null};}});
  assert.equal((await worker.run()).waiting_connection,true);assert.equal(claims,0);assert.equal(acks,1);assert.equal((await journal.entries()).length,0);
  connected=true;await worker.run();assert.equal(claims,1);
+});
+
+test('dos consumidores que reciben el mismo trabajo sólo despachan una vez',async t=>{
+ let authorized=false,sends=0,claims=0;
+ const request=async action=>{
+  if(action==='claim')return {job:claims++<2 ? {...job,adjunto:'https://example.test/recibo.jpg',source:'pago_cuota'} : null};
+  if(action==='dispatch'){if(authorized)return {authorized:false};authorized=true;return {authorized:true};}
+  return {ok:true};
+ };
+ const first=await setup(t,{request,send:async payload=>{sends++;assert.equal(payload.adjunto,'https://example.test/recibo.jpg');assert.equal(payload.source,'pago_cuota');return {id_msg:'one'};}});
+ const second=await setup(t,{request,send:async()=>{sends++;return {id_msg:'two'};}});
+ await Promise.all([first.worker.run({id:1}),second.worker.run({id:1})]);
+ assert.equal(sends,1);
+});
+test('autorización perdida por timeout nunca llama a WhatsApp',async t=>{
+ const ctx=await setup(t,{request:async action=>{if(action==='claim')return {job};if(action==='dispatch')throw new Error('Respuesta perdida');return {ok:true};}});
+ await ctx.worker.run({id:1});assert.equal(ctx.sends.length,0);
+});
+test('pendiente de más de doce horas no se despacha ni solicita autorización',async t=>{
+ let authorizations=0;
+ const ctx=await setup(t,{request:async action=>{if(action==='claim')return {job:{...job,expires_at:'2020-01-01 00:00:00'}};if(action==='dispatch')authorizations++;return {ok:true};}});
+ await ctx.worker.run({id:1});assert.equal(ctx.sends.length,0);assert.equal(authorizations,0);
 });

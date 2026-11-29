@@ -61,7 +61,7 @@ Los historiales vencidos se eliminan tambien en ese primer inicio.
 - `GET /accounts/:account_key/qr`: stream SSE con QR de una cuenta especifica
 - `DELETE /accounts/:account_key`: da de baja la cuenta y elimina su sesion local
 - `GET /qr`: stream SSE con el QR de vinculacion
-- `POST /send`: envio de mensaje
+- `POST /send`: persiste un mensaje idempotente y solicita su despacho inmediato (o devuelve 202 pendiente).
 - `POST /run-cron-now`: procesa la cola preparada por CuotaFácil (compatibilidad del botón existente)
 
 Compatibilidad:
@@ -116,7 +116,7 @@ La cola financiera y el reporte diario ya no se generan dentro de Node.
 `/health` informa `notification_mode: "cuotafacil-api"` y `queue_configured`.
 Sin token privado ni token por entorno, el proceso informa su estado, pero no gestiona cuentas ni envía mensajes.
 `WA_INTERNAL_CRON_ENABLED` es obsoleta y nunca activa el cron financiero viejo.
-La API `/send` conserva compatibilidad para recibos y otros avisos decididos en PHP.
+La API `/send` admite recibos y otros avisos con `Idempotency-Key` estable. Los helpers PHP persisten directamente en la cola antes de despertar al bot.
 
 Para migrar: preparar esquema y cron PHP, desplegar Node y reiniciar desde
 CuotaFácil para entregar la configuración privada; finalmente activar la empresa. No ejecutar
@@ -130,7 +130,7 @@ Node no distribuye driver MySQL, no abre conexiones de base de datos y no usa
 
 - `accounts.list`, `accounts.resolve`, `accounts.create`, `accounts.status`, `accounts.delete`.
 - `messages.save`: guarda en el CRM un mensaje ya aceptado por WhatsApp.
-- `claim` y `ack`: consumo y confirmación de la cola.
+- `enqueue`, `claim`, `dispatch` y `ack`: persistencia, reserva, autorización de un solo uso y confirmación de la cola.
 
 Los mensajes se deduplican por empresa e ID de WhatsApp en PHP. Los eventos de
 estado tienen fecha de observación para que los reintentos retrasados no cambien
@@ -257,5 +257,14 @@ no se registran como mensajes aceptados.
 Cada petición genera un solo registro al recibir su respuesta o fallar, con acción,
 estado HTTP y duración. ⬆️ solicitud / ⬇️ respuesta corresponde a llamadas a CuotaFácil;
 ⬇️ solicitud / ⬆️ respuesta corresponde a llamadas recibidas por el bot.
-La consulta de pendientes se realiza cada 30 segundos; `/send` sigue siendo directo.
+La consulta de pendientes se realiza cada 30 segundos; `/send` solicita despacho inmediato mediante la misma cola durable.
 La sincronización de resultados pendientes se mantiene cada 10 segundos.
+
+### Contrato obligatorio de no duplicación y vigencia
+
+Consultar [el contrato de envíos](docs/contrato-envios-whatsapp.md) antes de cambiar
+la cola. `/send` persiste en CuotaFácil, requiere `Idempotency-Key` estable y puede
+responder 202 (guardado, no enviado). No hay despacho por fuera de la cola.
+Pendientes mayores de 12 horas no se envían; resultados inciertos no se reintentan.
+Actualizar primero CuotaFácil y después reiniciar los bots: versiones antiguas no
+reciben trabajos sin el contrato `at-most-once-12h-v1`.

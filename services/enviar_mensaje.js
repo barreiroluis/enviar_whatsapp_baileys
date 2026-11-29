@@ -17,8 +17,11 @@ export async function enviar_mensaje({
   id_operador = 0, // cron = 0
   source = "system",
   id_notificacion = null,
+  expires_at = null,
   account_key = "default",
 }) {
+  // CONTRATO docs/contrato-envios-whatsapp.md: sólo el consumidor autorizado.
+  if(!Number.isSafeInteger(id_notificacion) || id_notificacion<1 || !Number.isFinite(expires_at))throw new Error('Envío fuera del contrato de cola');
   const sock = getSock(account_key);
 
   if (!isWhatsAppReady(account_key)) {
@@ -58,6 +61,9 @@ export async function enviar_mensaje({
   let sentMessageType="text";
   let sentMessageText = message.trim();
 
+  const checkExpiry=()=>{if(expires_at!==null && (!Number.isFinite(expires_at) || Date.now()>=expires_at))throw new Error('Notificación vencida: no se envía');};
+  checkExpiry();
+
   // 📎 CON ADJUNTO (URL)
   if (adjunto) {
     const { mediaType, mimetype, fileName } = await resolveMediaFromUrl(adjunto, {
@@ -78,9 +84,11 @@ export async function enviar_mensaje({
       caption: message?.trim() || undefined,
     };
 
+    checkExpiry();
     sentMessage = await sock.sendMessage(toJid, payload);
   } else {
     // 📩 SOLO TEXTO
+    checkExpiry();
     sentMessage = await sock.sendMessage(toJid, {
       text: sentMessageText,
     });

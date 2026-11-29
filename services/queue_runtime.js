@@ -11,7 +11,7 @@ let worker;
 export function queueConfigured(env = process.env) {
   return apiConfigured(env);
 }
-export async function processNotificationQueue() {
+export async function processNotificationQueue(options={}) {
   if (!queueConfigured()) return { configured: false, sent: 0 };
   if (!worker) worker = createNotificationWorker({
     request: createQueueClient({...getApiConfig(),onActivity:logApiActivity}),
@@ -21,5 +21,5 @@ export async function processNotificationQueue() {
     ready: async account => { await initWhatsApp(account); return isWhatsAppReady(account); },
     logError,
   });
-  return { configured: true, ...await worker.run() };
+  return { configured: true, ...await worker.run(options) };
 }

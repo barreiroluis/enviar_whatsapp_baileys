@@ -1,3 +1,4 @@
+import { cuotafacilRequest } from './services/cuotafacil_api.js';
 import express from "express";
 import { getApiConfig } from "./config/runtime.js";
 import {
@@ -10,7 +11,6 @@ import {
   initWhatsApp,
   listWhatsAppRuntimeAccounts,
 } from "./whatsapp.js";
-import { enviar_mensaje } from "./services/enviar_mensaje.js";
 import { processNotificationQueue, queueConfigured } from "./services/queue_runtime.js";
 import { logError } from "./utils/logger.js";
 import { cleanNumber } from "./utils/cleanNumber.js";
@@ -293,40 +293,21 @@ const sendWithApi = async (req, res) => {
 
     if(typeof source!=="string" || !source || source.length>80 || /[^a-zA-Z0-9_-]/.test(source))return respondSend(400,{ok:false,msg:"Origen de mensaje inválido"});
     res.locals.api_result={source,...(typeof account_key==='string' && /^[a-zA-Z0-9_-]{1,80}$/.test(account_key) ? {requested_account:account_key} : {}),...(Number.isSafeInteger(Number(id_sucursal)) && Number(id_sucursal)>0 ? {id_sucursal:Number(id_sucursal)} : {})};
-    if(!listWhatsAppRuntimeAccounts().some(account=>account.connected)) {
-      res.locals.api_result.reason='no_connected_accounts';
-      return respondSend(503,{ok:false,msg:'WhatsApp no conectado: no hay cuentas listas para enviar.'});
-    }
+    // CONTRATO: /send nunca envía fuera de la cola ni reintenta resultados inciertos.
+    // Clientes externos deben conservar la misma clave para el mismo evento.
+    const idempotency_key=req.get('Idempotency-Key') || req.body.idempotency_key;
+    if(typeof idempotency_key!=='string' || !idempotency_key.trim() || idempotency_key.length>160)return respondSend(400,{ok:false,msg:'Se requiere Idempotency-Key estable por operación.'});
+    const queued=await cuotafacilRequest('enqueue',{to:toJid,message:cleanMessage,adjunto,adjunto_tipo,adjunto_mimetype,adjunto_nombre,account_key,id_sucursal,source,idempotency_key});
+    res.locals.api_result.id_notificacion=queued.id_notificacion;
+    if(queued.estado==='enviado')return respondSend(200,{ok:true,msg:'WhatsApp ya enviado',id_msg:queued.id_msg,id_notificacion:queued.id_notificacion});
+    if(!queued.queued)return respondSend(409,{ok:false,msg:'Resultado cerrado o incierto. Revisión manual requerida.',id_notificacion:queued.id_notificacion});
+    // El despertar no cambia la aceptación durable. Un fallo no invita a reenviar.
+    const run=await processNotificationQueue({id:queued.id_notificacion}).catch(error=>{logError('Envío guardado; despacho inmediato pendiente',error);return {};});
+    const result=run.results?.find(result=>result.id===queued.id_notificacion);
+    if(['uncertain','failed'].includes(result?.status))return respondSend(409,{ok:false,uncertain:result.status==='uncertain',msg:'Resultado incierto o fallido. No se reenviará automáticamente.',id_notificacion:queued.id_notificacion});
+    if(result?.status==='sent')return respondSend(200,{ok:true,msg:'Whatsapp Enviado',id_msg:result.id_msg,account_key:result.account_key,id_notificacion:queued.id_notificacion});
+    return respondSend(202,{ok:true,queued:true,msg:'Guardado en cola. No confirma envío; vigencia máxima 12 horas.',id_notificacion:queued.id_notificacion});
 
-    const accountKey = await resolveAccountKey({ account_key, id_sucursal });
-    await initWhatsApp(accountKey);
-
-    if (!isWhatsAppReady(accountKey)) {
-      return respondSend(503, {
-        ok: false,
-        msg: `WhatsApp no conectado (${accountKey})`,
-        account_key: accountKey,
-      });
-    }
-
-    const result = await enviar_mensaje({
-      to: toJid,
-      message: cleanMessage,
-      adjunto,
-      adjunto_tipo,
-      adjunto_mimetype,
-      adjunto_nombre,
-      id_operador: 0, // cron / sistema
-      source,
-      account_key: accountKey,
-    });
-
-    return respondSend(200, {
-      ok: true,
-      msg: result.msg, // "Whatsapp Enviado"
-      id_msg: result.id_msg,
-      account_key: accountKey,
-    });
   } catch (error) {
     logError("❌ Error en /send", error, { to });
     return respondSend(500, {
@@ -343,7 +324,8 @@ app.post("/send", sendWithApi);
 app.post("/run-cron-now", async (req, res) => {
   if (!queueConfigured()) return res.status(503).json({ ok:false, msg:"Cola CuotaFácil sin configurar" });
   try {
-    const result = await processNotificationQueue();
+    const target=Number(req.body.id_notificacion);
+    const result = await processNotificationQueue(Number.isSafeInteger(target) && target>0 ? {id:target} : {});
     res.json({ ok:true, msg:"Cola CuotaFácil procesada", ...result });
   } catch (error) {
     logError("Error procesando cola",error);

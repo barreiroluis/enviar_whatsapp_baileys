@@ -27,7 +27,7 @@ export function createQueueClient({ url, token, empresa, fetchImpl = fetch, onAc
     }
     if (!result || typeof result!=='object' || Array.isArray(result)) throw new Error(`API de CuotaFácil: HTTP ${response.status}, formato de respuesta inválido`);
     if (!response.ok || result.ok !== true) throw new Error(`Cola CuotaFácil: HTTP ${response.status} ${result.error || ''}`);
-    emit({phase:'response',http_status:httpStatus,duration_ms:Date.now()-started,...(action==='claim' ? {pending_job:Boolean(result.job),...(result.job ? {id_notificacion:result.job.id,account_key:result.job.account_key} : {})} : {}),...(action==='ack' ? {id_notificacion:data.id,result:data.status} : {})});
+    emit({phase:'response',http_status:httpStatus,duration_ms:Date.now()-started,...(action==='claim' ? {pending_job:Boolean(result.job),...(result.job ? {id_notificacion:result.job.id,account_key:result.job.account_key} : {})} : {}),...(action==='ack' ? {id_notificacion:data.id,result:data.status} : {}),...(action==='dispatch' ? {id_notificacion:data.id,authorized:result.authorized===true} : {}),...(action==='enqueue' ? {id_notificacion:result.id_notificacion,estado:result.estado} : {})});
     return result;
     } catch(error) {emit({phase:'error',http_status:httpStatus,duration_ms:Date.now()-started});throw error;}
   };
@@ -56,6 +56,8 @@ export function createAckJournal(directory) {
   };
 }
 
+// CONTRATO docs/contrato-envios-whatsapp.md: persistir -> claim -> dispatch de un uso -> send -> ACK.
+// Nunca reenviar tras autorizar, ni renovar el vencimiento del trabajo.
 export function createNotificationWorker({ request, journal, send, ready, canClaim = async()=>true, logError = () => {}, pause = ms => new Promise(r => setTimeout(r,ms)), maxJobs = 25 }) {
   let running = false;
   async function flush() {
@@ -65,21 +67,23 @@ export function createNotificationWorker({ request, journal, send, ready, canCla
     }
   }
   return {
-    async run() {
+    async run({id=null}={}) {
       if (running) return { busy: true, sent: 0 };
       running = true;
-      let sent = 0;
+      let sent = 0;const results=[];
       try {
         await flush();
-        for (let i=0;i<maxJobs;i++) {
+        for (let i=0;i<(id ? 1 : maxJobs);i++) {
           if (!await canClaim()) return {sent,waiting_connection:true};
-          const { job } = await request('claim');
+          const { job } = await request('claim',{contract_version:'at-most-once-12h-v1',...(id ? {id} : {})});
           if (!job) break;
           if (!Number.isSafeInteger(job.id) || job.id < 1 || !/^[a-f0-9]{64}$/.test(job.lease_token || '')
             || typeof job.to !== 'string' || typeof job.message !== 'string' || !job.message.trim()
             || !/^[a-zA-Z0-9_-]{1,80}$/.test(job.account_key || '')) throw new Error('Trabajo de cola inválido');
+          const expires=Date.parse(String(job.expires_at || '').replace(' ','T')+'Z');
+          if(!Number.isFinite(expires))throw new Error('Trabajo sin vencimiento verificable');
           const result = { id: job.id, lease_token: job.lease_token };
-          let dispatched = false;
+          let dispatched = false,authorizationRequested=false;
           let timer;
           try {
             let account = job.account_key;
@@ -91,9 +95,14 @@ export function createNotificationWorker({ request, journal, send, ready, canCla
               }
             }
             if (!result.status) {
+              if(Date.now()>=expires)throw new Error('Trabajo vencido: no se despacha');
+              authorizationRequested=true;
+              const authorization=await request('dispatch',{id:job.id,lease_token:job.lease_token});
+              if(authorization.authorized!==true){results.push({id:job.id,status:'not_authorized'});continue;}
               dispatched = true;
+              if(Date.now()>=expires)throw new Error('Trabajo vencido después de autorizar');
               const accepted = await Promise.race([
-                send({ to: job.to, message: job.message, account_key: account, id_notificacion:job.id, source: job.source || 'cuotafacil-cola' }),
+                send({ to: job.to, message: job.message, account_key: account, id_notificacion:job.id, expires_at:expires, adjunto:job.adjunto,adjunto_tipo:job.adjunto_tipo,adjunto_mimetype:job.adjunto_mimetype,adjunto_nombre:job.adjunto_nombre, source: job.source || 'cuotafacil-cola' }),
                 new Promise((_,reject) => { timer=setTimeout(() => reject(new Error('Tiempo de envío agotado')),45000); }),
               ]);
               if (!accepted?.id_msg) throw new Error('WhatsApp no devolvió un ID de mensaje');
@@ -101,9 +110,9 @@ export function createNotificationWorker({ request, journal, send, ready, canCla
               sent++;
             }
           } catch (error) {
-            // El único rechazo seguro después de invocar send es la desconexión
-            // comprobada por enviar_mensaje antes de llamar a WhatsApp.
-            result.status = error.code === 'WHATSAPP_DISCONNECTED' ? 'not_connected' : (dispatched ? 'uncertain' : 'failed');
+            // Tras solicitar autorización no inferir un rechazo seguro: una
+            // respuesta perdida debe bloquear cualquier reenvío automático.
+            result.status = dispatched || authorizationRequested ? 'uncertain' : 'failed';
             result.error = error.message;
           } finally { clearTimeout(timer); }
           try {
@@ -115,9 +124,10 @@ export function createNotificationWorker({ request, journal, send, ready, canCla
             throw error;
           }
           await flush();
-          await pause(700);
+          results.push({id:job.id,status:result.status,id_msg:result.id_msg,account_key:result.account_key});
+          if(!id)await pause(700);
         }
-        return { sent };
+        return { sent,results };
       } finally { running = false; }
     },
   };
