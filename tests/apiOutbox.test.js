@@ -54,3 +54,17 @@ test('los estados de cuentas también sobreviven a una caída de API',async t=>{
   await second.flush();
   assert.deepEqual(await fs.readdir(directory),[]);
 });
+
+test('413 conserva el adjunto íntegro, no bloquea otros eventos y espera cinco minutos incluso tras reiniciar',async t=>{
+ const directory=await temp(t);let time=1000000;const calls=[],warnings=[];
+ const payload={id_msg:'inbound-large',media:{base64:'a'.repeat(1024)}};
+ const first=createApiOutbox({directory,now:()=>time,onDeferred:event=>warnings.push(event),request:async(action)=>{calls.push(action);if(action==='messages.receive')throw Object.assign(new Error('HTTP 413'),{status:413});}});
+ await first.publish('messages.receive',payload);await first.publish('accounts.status',{estado:'conectada'});
+ await first.flush();assert.ok(calls.includes('accounts.status'));assert.equal(warnings.length,1);
+ const deferred=await fs.readdir(path.join(directory,'deferred'));assert.equal(deferred.length,1);
+ const saved=JSON.parse(await fs.readFile(path.join(directory,'deferred',deferred[0]),'utf8'));assert.deepEqual(saved.data,payload);
+ const delivered=[];const restarted=createApiOutbox({directory,now:()=>time,request:async(action,data)=>delivered.push({action,data})});
+ await restarted.flush();assert.equal(delivered.length,0);
+ time+=300001;await restarted.flush();assert.deepEqual(delivered,[{action:'messages.receive',data:payload}]);
+ assert.deepEqual(await fs.readdir(path.join(directory,'deferred')),[]);
+});

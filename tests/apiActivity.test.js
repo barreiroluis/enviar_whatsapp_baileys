@@ -29,3 +29,9 @@ test('consola agrupa solicitud y respuesta en un solo registro',()=>{
   assert.equal(lines.length,2);assert.match(lines[1][0],/🔴/);
  }finally{console.log=original;}
 });
+test('413 HTML o JSON conserva el estado y describe tamaño excesivo',async()=>{
+ for(const json of [async()=>{throw new Error('HTML');},async()=>({ok:false,error:'BODY_TOO_LARGE'})]){
+  const request=createQueueClient({url:'https://example.test/api',token:'a'.repeat(64),empresa:8,fetchImpl:async()=>({ok:false,status:413,json})});
+  await assert.rejects(request('messages.receive'),error=>error.status===413 && error.code==='CF_API_TOO_LARGE');
+ }
+});

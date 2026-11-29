@@ -272,3 +272,11 @@ reciben trabajos sin el contrato `at-most-once-12h-v1`.
 Los iconos diferencian actividad de conectividad: 🟢 se reserva al aviso de
 WhatsApp listo para enviar; 📡 indica llamadas API correctas a CuotaFácil y 📥
 solicitudes atendidas por el bot. 🟠 indica espera/reconexión y 🔴 fallos.
+
+### Respuestas 413 al sincronizar adjuntos
+
+El proxy y PHP deben admitir 8 MiB en `include/notificaciones_cola_api.php` para los
+adjuntos entrantes de hasta 5 MiB codificados en base64. Ante HTTP 413, el outbox
+conserva el evento completo en `api-outbox/empresa-N/deferred`, espera cinco minutos
+y permite avanzar a los siguientes. El plazo persiste al reiniciar. No borra el
+adjunto, no cambia la cola de despacho ni vuelve a enviar mensajes WhatsApp.

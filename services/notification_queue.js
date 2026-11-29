@@ -23,10 +23,10 @@ export function createQueueClient({ url, token, empresa, fetchImpl = fetch, onAc
     try { result = await response.json(); }
     catch {
       const temporary=response.status===408 || response.status===429 || response.status>=500;
-      throw Object.assign(new Error(`API de CuotaFácil: HTTP ${response.status}, respuesta no JSON. ${temporary ? 'Servicio temporalmente no disponible; se reintentará automáticamente.' : 'Revisá la URL y la respuesta del servidor.'}`),{code:'CF_API_NON_JSON',status:response.status,retryable:temporary});
+      throw Object.assign(new Error(`API de CuotaFácil: HTTP ${response.status}, respuesta no JSON. ${response.status===413 ? 'La solicitud supera el límite de tamaño del servidor o proxy.' : temporary ? 'Servicio temporalmente no disponible; se reintentará automáticamente.' : 'Revisá la URL y la respuesta del servidor.'}`),{code:response.status===413?'CF_API_TOO_LARGE':'CF_API_NON_JSON',status:response.status,retryable:temporary});
     }
     if (!result || typeof result!=='object' || Array.isArray(result)) throw new Error(`API de CuotaFácil: HTTP ${response.status}, formato de respuesta inválido`);
-    if (!response.ok || result.ok !== true) throw new Error(`Cola CuotaFácil: HTTP ${response.status} ${result.error || ''}`);
+    if (!response.ok || result.ok !== true) throw Object.assign(new Error(`Cola CuotaFácil: HTTP ${response.status} ${result.error || ''}`),{status:response.status,code:response.status===413?'CF_API_TOO_LARGE':'CF_API_ERROR'});
     emit({phase:'response',http_status:httpStatus,duration_ms:Date.now()-started,...(action==='claim' ? {pending_job:Boolean(result.job),...(result.job ? {id_notificacion:result.job.id,account_key:result.job.account_key} : {})} : {}),...(action==='ack' ? {id_notificacion:data.id,result:data.status} : {}),...(action==='dispatch' ? {id_notificacion:data.id,authorized:result.authorized===true} : {}),...(action==='enqueue' ? {id_notificacion:result.id_notificacion,estado:result.estado} : {})});
     return result;
     } catch(error) {emit({phase:'error',http_status:httpStatus,duration_ms:Date.now()-started});throw error;}
