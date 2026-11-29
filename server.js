@@ -254,7 +254,7 @@ const sendWithApi = async (req, res) => {
     source="api-post",
   } = req.body;
   const respondSend = (status, payload) => {
-    res.locals.api_result={ok:payload.ok,account_key:payload.account_key,id_msg:payload.id_msg};
+    res.locals.api_result={...res.locals.api_result,ok:payload.ok,account_key:payload.account_key,id_msg:payload.id_msg};
     return res.status(status).json(payload);
   };
 
@@ -291,6 +291,13 @@ const sendWithApi = async (req, res) => {
       });
     }
 
+    if(typeof source!=="string" || !source || source.length>80 || /[^a-zA-Z0-9_-]/.test(source))return respondSend(400,{ok:false,msg:"Origen de mensaje inválido"});
+    res.locals.api_result={source,...(typeof account_key==='string' && /^[a-zA-Z0-9_-]{1,80}$/.test(account_key) ? {requested_account:account_key} : {}),...(Number.isSafeInteger(Number(id_sucursal)) && Number(id_sucursal)>0 ? {id_sucursal:Number(id_sucursal)} : {})};
+    if(!listWhatsAppRuntimeAccounts().some(account=>account.connected)) {
+      res.locals.api_result.reason='no_connected_accounts';
+      return respondSend(503,{ok:false,msg:'WhatsApp no conectado: no hay cuentas listas para enviar.'});
+    }
+
     const accountKey = await resolveAccountKey({ account_key, id_sucursal });
     await initWhatsApp(accountKey);
 
@@ -302,7 +309,6 @@ const sendWithApi = async (req, res) => {
       });
     }
 
-    if(typeof source!=="string" || !source || source.length>80 || /[^a-zA-Z0-9_-]/.test(source))return respondSend(400,{ok:false,msg:"Origen de mensaje inválido"});
     const result = await enviar_mensaje({
       to: toJid,
       message: cleanMessage,
