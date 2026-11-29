@@ -23,6 +23,7 @@ test('consola agrupa solicitud y respuesta en un solo registro',()=>{
   assert.equal(lines.length,0);
   logApiActivity({phase:'response',action:'claim',id_empresa:9,http_status:200,duration_ms:50,pending_job:false});
   assert.equal(lines.length,1);assert.equal(lines[0].length,1);
+  assert.match(lines[0][0],/^📡/);assert.ok(!lines[0][0].includes('🟢'));
   assert.match(lines[0][0],/⬆️ solicitud \/ ⬇️ respuesta/);assert.match(lines[0][0],/"duration_ms":50/);
   logApiActivity({phase:'error',action:'claim',id_empresa:9,http_status:502,duration_ms:100});
   assert.equal(lines.length,2);assert.match(lines[1][0],/🔴/);

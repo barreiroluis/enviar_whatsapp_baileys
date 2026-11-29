@@ -29,7 +29,7 @@ app.use((req, res, next) => {
   const started=Date.now();let logged=false;
   const record=aborted=>{
     if(logged)return;logged=true;
-    console.log(`${aborted || res.statusCode>=400 ? '🔴' : '🟢'} [API ⬇️ solicitud / ⬆️ respuesta] ${JSON.stringify({method:req.method,path:req.path,http_status:aborted ? null : res.statusCode,duration_ms:Date.now()-started,...(aborted ? {aborted:true} : {}),...res.locals.api_result,timestamp:getCurrentDateTime()})}`);
+    console.log(`${aborted || res.statusCode>=400 ? '🔴' : '📥'} [API ⬇️ solicitud / ⬆️ respuesta] ${JSON.stringify({method:req.method,path:req.path,http_status:aborted ? null : res.statusCode,duration_ms:Date.now()-started,...(aborted ? {aborted:true} : {}),...res.locals.api_result,timestamp:getCurrentDateTime()})}`);
   };
   res.once('finish',()=>record(false));
   res.once('close',()=>record(!res.writableFinished));

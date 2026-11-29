@@ -268,3 +268,7 @@ responder 202 (guardado, no enviado). No hay despacho por fuera de la cola.
 Pendientes mayores de 12 horas no se envían; resultados inciertos no se reintentan.
 Actualizar primero CuotaFácil y después reiniciar los bots: versiones antiguas no
 reciben trabajos sin el contrato `at-most-once-12h-v1`.
+
+Los iconos diferencian actividad de conectividad: 🟢 se reserva al aviso de
+WhatsApp listo para enviar; 📡 indica llamadas API correctas a CuotaFácil y 📥
+solicitudes atendidas por el bot. 🟠 indica espera/reconexión y 🔴 fallos.
