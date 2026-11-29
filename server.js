@@ -27,8 +27,8 @@ app.use(express.static("public"));
 // 📋 Logger de todas las peticiones API
 app.use((req, res, next) => {
   const started=Date.now();
-  console.log(`➡️ [API ENTRANTE] ${req.method} ${req.path} — ${getCurrentDateTime()}`);
-  res.once('finish',()=>console.log(`${res.statusCode>=400 ? '🔴' : '🟢'} [API RESPUESTA] ${req.method} ${req.path} — HTTP ${res.statusCode} — ${Date.now()-started} ms — ${getCurrentDateTime()}`));
+  console.log(`⬇️ [API ENTRANTE] ${req.method} ${req.path} — ${getCurrentDateTime()}`);
+  res.once('finish',()=>console.log(`⬆️ ${res.statusCode>=400 ? '🔴' : '🟢'} [API SALIENTE · respuesta] ${req.method} ${req.path} — HTTP ${res.statusCode} — ${Date.now()-started} ms — ${getCurrentDateTime()}`));
   next();
 });
 

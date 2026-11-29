@@ -101,7 +101,7 @@ y eventos en `./api-outbox`. Se conservan las variables `CF_QUEUE_URL`,
 El archivo privado prevalece sobre URL, identidad y token antiguos del entorno.
 `CF_RUNTIME_CONFIG_PATH` permite cambiar su ubicación en instalaciones especiales.
 
-Cada diez segundos el consumidor retira trabajos de uno en uno. PHP verifica
+Cada treinta segundos el consumidor retira trabajos de uno en uno. PHP verifica
 criterios y recalcula el mensaje al reservarlo. Node sólo recibe `to`, `message`,
 `account_key` y una reserva; envía y confirma el ID de WhatsApp. Si la cuenta
 indicada no está conectada, puede usar la cuenta default autorizada en el trabajo.
@@ -251,3 +251,10 @@ cola en Todos los envíos, sin duplicarlos ni volver a despacharlos. El historia
 puede demorarse mientras `api-outbox` esté pendiente. La aceptación del proveedor
 se distingue de la entrega/lectura; solicitudes rechazadas antes de obtener ID
 no se registran como mensajes aceptados.
+
+### Trazas de actividad API
+
+⬆️ SALIENTE identifica solicitudes hacia CuotaFácil o respuestas a quien consulta
+el bot. ⬇️ ENTRANTE identifica solicitudes recibidas o respuestas de CuotaFácil.
+La consulta de pendientes se realiza cada 30 segundos; `/send` sigue siendo directo.
+La sincronización de resultados pendientes se mantiene cada 10 segundos.

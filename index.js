@@ -38,5 +38,6 @@ app.listen(process.env.PORT || 3000, () => {
   void restore();
   setInterval(() => {void restore();},60000);
   synchronize(); consume();
-  setInterval(() => { synchronize(); consume(); },10000);
+  setInterval(synchronize,10000);
+  setInterval(consume,30000);
 });
