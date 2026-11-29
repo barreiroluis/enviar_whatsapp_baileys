@@ -26,9 +26,13 @@ app.use(express.static("public"));
 
 // 📋 Logger de todas las peticiones API
 app.use((req, res, next) => {
-  const started=Date.now();
-  console.log(`⬇️ [API ENTRANTE] ${req.method} ${req.path} — ${getCurrentDateTime()}`);
-  res.once('finish',()=>console.log(`⬆️ ${res.statusCode>=400 ? '🔴' : '🟢'} [API SALIENTE · respuesta] ${req.method} ${req.path} — HTTP ${res.statusCode} — ${Date.now()-started} ms — ${getCurrentDateTime()}`));
+  const started=Date.now();let logged=false;
+  const record=aborted=>{
+    if(logged)return;logged=true;
+    console.log(`${aborted || res.statusCode>=400 ? '🔴' : '🟢'} [API ⬇️ solicitud / ⬆️ respuesta] ${JSON.stringify({method:req.method,path:req.path,http_status:aborted ? null : res.statusCode,duration_ms:Date.now()-started,...(aborted ? {aborted:true} : {}),...res.locals.api_result,timestamp:getCurrentDateTime()})}`);
+  };
+  res.once('finish',()=>record(false));
+  res.once('close',()=>record(!res.writableFinished));
   next();
 });
 
@@ -250,11 +254,7 @@ const sendWithApi = async (req, res) => {
     source="api-post",
   } = req.body;
   const respondSend = (status, payload) => {
-    console.log("📡 Respuesta /send", {
-      status,
-      payload,
-      timestamp: getCurrentDateTime(),
-    });
+    res.locals.api_result={ok:payload.ok,account_key:payload.account_key,id_msg:payload.id_msg};
     return res.status(status).json(payload);
   };
 

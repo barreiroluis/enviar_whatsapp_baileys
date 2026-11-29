@@ -15,3 +15,16 @@ test('error HTTP no JSON registra estado sin ocultar el fallo ni incluir HTML',a
  await assert.rejects(request('claim'),/HTTP 502/);
  assert.equal(events.at(-1).phase,'error');assert.equal(events.at(-1).http_status,502);assert.ok(!JSON.stringify(events).includes('PRIVATE'));
 });
+import {logApiActivity} from '../services/api_activity.js';
+test('consola agrupa solicitud y respuesta en un solo registro',()=>{
+ const lines=[];const original=console.log;console.log=(...args)=>lines.push(args);
+ try{
+  logApiActivity({phase:'request',action:'claim',id_empresa:9});
+  assert.equal(lines.length,0);
+  logApiActivity({phase:'response',action:'claim',id_empresa:9,http_status:200,duration_ms:50,pending_job:false});
+  assert.equal(lines.length,1);assert.equal(lines[0].length,1);
+  assert.match(lines[0][0],/⬆️ solicitud \/ ⬇️ respuesta/);assert.match(lines[0][0],/"duration_ms":50/);
+  logApiActivity({phase:'error',action:'claim',id_empresa:9,http_status:502,duration_ms:100});
+  assert.equal(lines.length,2);assert.match(lines[1][0],/🔴/);
+ }finally{console.log=original;}
+});

@@ -254,7 +254,8 @@ no se registran como mensajes aceptados.
 
 ### Trazas de actividad API
 
-⬆️ SALIENTE identifica solicitudes hacia CuotaFácil o respuestas a quien consulta
-el bot. ⬇️ ENTRANTE identifica solicitudes recibidas o respuestas de CuotaFácil.
+Cada petición genera un solo registro al recibir su respuesta o fallar, con acción,
+estado HTTP y duración. ⬆️ solicitud / ⬇️ respuesta corresponde a llamadas a CuotaFácil;
+⬇️ solicitud / ⬆️ respuesta corresponde a llamadas recibidas por el bot.
 La consulta de pendientes se realiza cada 30 segundos; `/send` sigue siendo directo.
 La sincronización de resultados pendientes se mantiene cada 10 segundos.

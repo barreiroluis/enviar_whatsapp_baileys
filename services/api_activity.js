@@ -1,7 +1,6 @@
-// Sólo metadatos operativos: nunca tokens, cuerpos, teléfonos ni URLs privadas.
+// Un registro por solicitud completada; nunca tokens, cuerpos ni teléfonos.
 export function logApiActivity(event) {
-  const outgoing=event.phase==='request';
-  const icon=outgoing ? '⬆️' : '⬇️';
-  const label=outgoing ? 'API SALIENTE → CuotaFácil' : 'API ENTRANTE ← CuotaFácil · respuesta';
-  console.log(`${icon} ${event.phase==='error' ? '🔴 ' : ''}[${label}]`,{...event,timestamp:new Date().toISOString()});
+  if(event.phase==='request')return;
+  const icon=event.phase==='error' ? '🔴' : '🟢';
+  console.log(`${icon} [API ⬆️ solicitud / ⬇️ respuesta CuotaFácil] ${JSON.stringify({...event,timestamp:new Date().toISOString()})}`);
 }
