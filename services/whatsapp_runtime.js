@@ -188,12 +188,13 @@ export function createWhatsAppRuntime({makeSocket,loadAuth,fetchVersion,clearAut
       last_qr_at:s.lastQrAt,last_message_at:s.lastMessageAt,last_outgoing_at:s.lastOutgoingAt,
       reconnect_at:s.nextReconnectAt?new Date(s.nextReconnectAt).toISOString():null,cooldown_until:s.cooldownUntil || null};
   }
+  function getWhatsAppLinkState(key='default') { const s=stateOf(key);return {connected:ready(key),qr:ready(key)?null:s.qr,status:s.status}; }
   function addQRClient(res,key='default'){
     const s=stateOf(key);s.clients.add(res);broadcast(s,{status:s.status,requiresQr:s.requiresRelink,...(s.qr?{qr:s.qr}:{})});
     res.on('close',()=>s.clients.delete(res));
   }
   async function restoreAccounts(accounts){for(const account of accounts || []){if(account.fecha_baja && account.fecha_baja!=='0000-00-00 00:00:00')continue;await initWhatsApp(account.account_key || 'default').catch(error=>logger.error?.('Fallo restaurando cuenta',{account_key:account.account_key,error:error.message}));}}
-  return {initWhatsApp,disconnectWhatsAppAccount,getSock:key=>stateOf(key).sock,isWhatsAppReady:ready,getWhatsAppAccountStatus,
+  return {initWhatsApp,disconnectWhatsAppAccount,getSock:key=>stateOf(key).sock,isWhatsAppReady:ready,getWhatsAppAccountStatus,getWhatsAppLinkState,
     addQRClient,restoreAccounts,listWhatsAppRuntimeAccounts:()=>Array.from(sessions.keys()).map(getWhatsAppAccountStatus),
     getDefaultAccountKey:()=>'default',clearSessionFiles:key=>disconnectWhatsAppAccount(key)};
 }

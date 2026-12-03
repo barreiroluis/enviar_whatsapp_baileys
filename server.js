@@ -8,6 +8,7 @@ import {
   getSock,
   isWhatsAppReady,
   getWhatsAppAccountStatus,
+  getWhatsAppLinkState,
   initWhatsApp,
   listWhatsAppRuntimeAccounts,
 } from "./whatsapp.js";
@@ -16,6 +17,8 @@ import { logError } from "./utils/logger.js";
 import { cleanNumber } from "./utils/cleanNumber.js";
 import { getCurrentDateTime } from "./utils/date.js";
 import { getNotificationAccounts, resolveAccountKey, createNotificationAccount, deleteNotificationAccount } from "./services/notification_accounts.js";
+
+import {createQrLinkHandler} from './services/qr_link.js';
 
 const app = express();
 app.use(express.json());
@@ -179,6 +182,12 @@ app.post("/accounts", async (req, res) => {
     res.status(500).json({ ok: false, msg: err.message });
   }
 });
+
+// Solo prepara la cuenta solicitada y devuelve su estado/QR, sin retener streams HTTP.
+app.post("/accounts/:accountKey/link", createQrLinkHandler({
+  resolveAccountKey,initWhatsApp,getLinkState:getWhatsAppLinkState,
+  onError:(error,accountKey)=>logError("Error preparando QR de enlace",error,{accountKey}),
+}));
 
 app.get("/accounts/:accountKey/qr", async (req, res) => {
   const accountKey = normalizeAccountKey(req.params.accountKey);

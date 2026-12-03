@@ -12,5 +12,5 @@ const runtime=createWhatsAppRuntime({
   hasAuth:async dir=>{try{await access(path.join(dir,'creds.json'));return true;}catch{return false;}},
   downloadContent:downloadContentFromMessage,configured:apiConfigured,publish:(action,data)=>getApiOutbox().publish(action,data),
 });
-export const {initWhatsApp,disconnectWhatsAppAccount,getSock,isWhatsAppReady,getWhatsAppAccountStatus,addQRClient,restoreAccounts,
+export const {initWhatsApp,disconnectWhatsAppAccount,getSock,isWhatsAppReady,getWhatsAppAccountStatus,getWhatsAppLinkState,addQRClient,restoreAccounts,
   listWhatsAppRuntimeAccounts,getDefaultAccountKey,clearSessionFiles}=runtime;
